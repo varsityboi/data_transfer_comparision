@@ -4,6 +4,7 @@
  * Changes from upstream:
  *  - Module.locateFile + importScripts point at our vendored release files
  *  - every reply also carries `ms` (time spent in this frame) for the speed meter
+ *  - every reply echoes the `tag` it was sent with (method C: which camera region)
  * Decoding (format handling, _cimbard_configure_decode, _cimbard_scan_extract_decode,
  * buffers, result codes) is unchanged.
  */
@@ -173,6 +174,7 @@ self.onmessage = async (event) => {
     msg = { error: true, res: String(ex) };
   }
   msg.ms = performance.now() - t0;
+  msg.tag = event.data.tag; // method C: which region this was
   if (msg.buff) self.postMessage(msg, [msg.buff.buffer]);
   else self.postMessage(msg);
 };

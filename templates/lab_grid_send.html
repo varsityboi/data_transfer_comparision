@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Lab: cimbar grid sender{% endblock %}
+{% block body_class %}send-page{% endblock %}
+{% block content %}
+<div id="send-settings" class="status-card send-settings">
+  <h3>Lab: method C feasibility (sender)</h3>
+  <p class="status-message small">
+    Shows 1, 2 or 4 cimbar codes at once. All codes come from one stream of the same file
+    (code 1 shows frame 1, code 2 shows frame 2, …), so this only tests whether the codes can be read.
+    It is not the method C sender.
+  </p>
+  <form method="get">
+    <div class="form-row">
+      <label for="layout">Layout</label>
+      <select id="layout" name="layout">
+        <option value="1x1">1 code (like method B)</option>
+        <option value="1x2" selected>1x2: two side by side</option>
+        <option value="2x2">2x2: four</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label for="mode">cimbar mode</label>
+      <select id="mode" name="mode">
+        <option value="B" selected>B (1024x1024 cells area)</option>
+        <option value="Bm">Bm (1024x720)</option>
+        <option value="Bu">Bu (736x637, smallest)</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label for="size">On screen</label>
+      <select id="size" name="size">
+        <option value="fit" selected>fit: shrink to fit the window</option>
+        <option value="sharp">sharp: 1 code pixel = 1 screen pixel</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label for="file">Test file</label>
+      <select id="file" name="file"></select>
+    </div>
+    <div class="form-row">
+      <label for="fps">Target fps</label>
+      <input id="fps" name="fps" type="number" min="1" max="30" value="10">
+    </div>
+    <button class="btn btn-primary" type="submit">Prepare</button>
+  </form>
+  <p id="prepare-msg" class="status-message"></p>
+  <p class="status-message small">⚠️ Flashing images. Photosensitivity warning.</p>
+</div>
+
+<div id="send-stage" class="send-stage hidden">
+  <canvas id="grid-canvas"></canvas>
+  <div class="send-bar">
+    <span id="send-info" class="send-live"></span>
+    <span id="send-live" class="send-live"></span>
+    <button id="start-btn" class="btn btn-primary">Start</button>
+    <button id="stop-btn" class="btn btn-secondary hidden">Stop</button>
+    <button id="fullscreen-btn" class="btn btn-secondary">Fullscreen</button>
+    <button id="back-btn" class="btn btn-secondary">Settings</button>
+  </div>
+</div>
+<!-- the WASM draws one code here (WebGL); we copy it into the grid canvas -->
+<canvas id="canvas" style="position:absolute; left:-10000px; top:0;"></canvas>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/testfiles.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cimbar/cimbar-send.js') }}"></script>
+<script src="{{ url_for('static', filename='js/lab/grid-send.js') }}"></script>
+<script>
+  var Module = {
+    canvas: document.getElementById("canvas"),
+    onRuntimeInitialized: function () { LabGridSend.ready(); },
+  };
+</script>
+<script src="{{ url_for('static', filename='vendor/cimbar/v0.6.9/cimbar_js.2026-11-18T0531.js') }}"></script>
+{% endblock %}

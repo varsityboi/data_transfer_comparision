@@ -11,6 +11,9 @@
  *                round-robin workers, stall when > 30 frames are in flight, worker count
  *                clamp(hardwareConcurrency/2 + 1, 3, 6). Changed: no UI, mode comes from our
  *                setup QR (no autodetect), and a callback per worker reply.
+ *                Added for method C: on_frame(now, crop, tag) can send just one region of the
+ *                camera frame (VideoFrame visibleRect / createImageBitmap rectangle), and the
+ *                tag comes back with the worker's reply.
  * WASM calls and buffer handling are unchanged.
  */
 var CimbarSink = function () {
@@ -136,10 +139,12 @@ var CimbarFrames = function () {
   var _ready = 0;
   var _stalled = 0;
 
-  function on_frame_vf(now) {
+  function on_frame_vf(now, crop) {
     let vf = undefined;
     try {
-      vf = new VideoFrame(_video, { timestamp: now });
+      const init = { timestamp: now };
+      if (crop) init.visibleRect = crop; // only this region (method C)
+      vf = new VideoFrame(_video, init);
     } catch (e) {
       return Promise.resolve(undefined);
     }
@@ -216,7 +221,8 @@ var CimbarFrames = function () {
     },
 
     // upstream: Recv.on_frame (without its UI); called once per camera frame
-    on_frame: async function (now) {
+    // crop (optional): {x, y, width, height} in camera pixels; tag (optional) comes back in the reply
+    on_frame: async function (now, crop, tag) {
       if (_workers.length == 0 || !_mode) return false;
       if (_nextWorker >= _workers.length) _nextWorker = 0;
       if (_framesInFlight > 30) {
@@ -227,7 +233,7 @@ var CimbarFrames = function () {
       let bitmap = undefined;
       let workerMsg = undefined;
       if (_useVideoFrame) {
-        workerMsg = await on_frame_vf(now);
+        workerMsg = await on_frame_vf(now, crop);
         if (!workerMsg) {
           _useVideoFrame = false;
         }
@@ -236,11 +242,17 @@ var CimbarFrames = function () {
         }
       }
       if (!_useVideoFrame) {
-        bitmap = await createImageBitmap(_video);
-        workerMsg = { type: 'proc', bitmap: bitmap, format: "RGBA", width: _video.videoWidth, height: _video.videoHeight };
+        if (crop) {
+          bitmap = await createImageBitmap(_video, crop.x, crop.y, crop.width, crop.height);
+          workerMsg = { type: 'proc', bitmap: bitmap, format: "RGBA", width: crop.width, height: crop.height };
+        } else {
+          bitmap = await createImageBitmap(_video);
+          workerMsg = { type: 'proc', bitmap: bitmap, format: "RGBA", width: _video.videoWidth, height: _video.videoHeight };
+        }
       }
       if (!workerMsg) return false;
       workerMsg.mode = _mode;
+      workerMsg.tag = tag;
 
       _framesInFlight += 1;
       try {

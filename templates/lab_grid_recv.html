@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Lab: cimbar grid receiver{% endblock %}
+{% block content %}
+<div class="receive-layout">
+  <div class="camera-panel">
+    <div id="camera-wrapper" class="camera-wrapper">
+      <video id="camera" autoplay playsinline muted></video>
+      <canvas id="guides" class="camera-guides"></canvas>
+      <div id="camera-placeholder" class="camera-placeholder">
+        <div class="placeholder-icon">📷</div>
+        <p>Camera preview will appear here</p>
+      </div>
+    </div>
+    <div class="camera-controls">
+      <form method="get" class="lab-form">
+        <label>Layout
+          <select id="layout" name="layout">
+            <option value="1x1">1 code</option>
+            <option value="1x2" selected>1x2</option>
+            <option value="2x2">2x2</option>
+          </select>
+        </label>
+        <label>Mode
+          <select id="mode" name="mode">
+            <option value="B" selected>B</option>
+            <option value="Bm">Bm</option>
+            <option value="Bu">Bu</option>
+          </select>
+        </label>
+        <button class="btn btn-secondary" type="submit">Apply</button>
+      </form>
+      <button id="start-btn" class="btn btn-primary">Start camera</button>
+      <button id="stop-btn" class="btn btn-secondary hidden">Stop</button>
+    </div>
+  </div>
+
+  <div class="receive-status">
+    <div class="status-card">
+      <h3>Lab: method C feasibility (receiver)</h3>
+      <p class="status-message small">
+        Set the same layout and mode as the laptop. Hold the phone so each code sits inside its own box.
+        A box turns green while its code is being read.
+      </p>
+      <p id="lab-state" class="status-message">Not started.</p>
+      <dl id="lab-stats" class="diag-grid"></dl>
+      <button id="copy-btn" class="btn btn-secondary">Copy results</button>
+      <button id="reset-btn" class="btn btn-secondary">Reset counts</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/testfiles.js') }}"></script>
+<script src="{{ url_for('static', filename='js/camera.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cimbar/cimbar-recv.js') }}"></script>
+<script src="{{ url_for('static', filename='js/lab/grid-recv.js') }}"></script>
+<script>
+  var Module = { onRuntimeInitialized: function () { LabGridRecv.wasmReady(); } };
+</script>
+<script src="{{ url_for('static', filename='vendor/cimbar/v0.6.9/cimbar_js.2026-11-18T0531.js') }}"></script>
+{% endblock %}

@@ -60,6 +60,17 @@ def receive(method):
     return _method_page("receive", method)
 
 
+@app.route("/lab/<name>")
+def lab(name):
+    """Test pages that are not one of the 4 methods (e.g. the method C feasibility test)."""
+    if not re.match(r"^[a-z0-9-]+$", name):
+        abort(404)
+    try:
+        return render_template(f"lab_{name.replace('-', '_')}.html")
+    except TemplateNotFound:
+        abort(404)
+
+
 @app.route("/api/results", methods=["POST"])
 def post_result():
     body = request.get_json(silent=True) or {}
