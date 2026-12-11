@@ -5,6 +5,9 @@
  * counts it, then CimbarSend.nextFrame() encodes the next frame in a setTimeout, the same
  * pacing as method A. If it is not ready when due, the tick is counted as late.
  *
+ * Before Start, a setup QR (run code, method, mode, file, size, SHA-256) is shown on a
+ * separate 2d canvas and the cimbar canvas is hidden; Start swaps them.
+ *
  * window.Module (canvas + onRuntimeInitialized) is set in the template before the WASM loads.
  */
 var CimbarSendPage = (function () {
@@ -19,6 +22,7 @@ var CimbarSendPage = (function () {
   const settingsBox = $("send-settings");
   const stage = $("send-stage");
   const canvas = $("canvas");
+  const setupCanvas = $("setup-canvas");
   const runCodeEl = $("run-code");
   const stateEl = $("send-state");
   const liveEl = $("send-live");
@@ -39,6 +43,8 @@ var CimbarSendPage = (function () {
   let nextDue = 0;
   let liveTimer = null;
   let wakeLock = null;
+  let setupBytes = null;
+  let showingSetup = false;
 
   for (const f of TestFiles.FILES) {
     const o = document.createElement("option");
@@ -61,6 +67,19 @@ var CimbarSendPage = (function () {
     else h = Math.floor(w / aspect);
     canvas.style.width = w + "px";
     canvas.style.height = h + "px";
+    if (showingSetup) SetupQR.draw(setupCanvas, setupBytes, Math.min(w, h));
+  }
+
+  function showSetup(on) {
+    showingSetup = on;
+    setupCanvas.classList.toggle("hidden", !on);
+    canvas.classList.toggle("hidden", on);
+    if (on) scaleCanvas();
+  }
+
+  async function sha256Hex(bytes) {
+    const h = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
   function buildNext() {
@@ -93,7 +112,7 @@ var CimbarSendPage = (function () {
       " · build " + s.build_ms_avg + " ms · late " + s.late_ticks;
   }
 
-  prepareBtn.addEventListener("click", () => {
+  prepareBtn.addEventListener("click", async () => {
     if (!wasmReady) return;
     prepareBtn.disabled = true;
     try {
@@ -101,6 +120,16 @@ var CimbarSendPage = (function () {
       const bytes = TestFiles.generate(name);
       fps = parseInt(fpsInput.value, 10);
       run = RunCode.make();
+      setupBytes = SetupQR.make({
+        run,
+        method: "B",
+        mode,
+        mode_val: MODES[mode],
+        grid: "1x1",
+        file: name,
+        size: bytes.length,
+        sha256: await sha256Hex(bytes),
+      });
 
       settingsBox.classList.add("hidden");
       stage.classList.remove("hidden");
@@ -130,7 +159,8 @@ var CimbarSendPage = (function () {
       nextReady = false;
       buildNext(); // first frame ready for the first render()
       runCodeEl.textContent = run;
-      stateEl.textContent = "Ready. Press Start.";
+      showSetup(true);
+      stateEl.textContent = "Setup QR: scan it with the receiver, then press Start.";
       liveEl.textContent = name + " · mode " + mode + " · " + fps + " fps";
       startBtn.textContent = "Start";
       startBtn.classList.remove("hidden");
@@ -151,6 +181,7 @@ var CimbarSendPage = (function () {
     running = true;
     nextDue = 0;
     meter.start();
+    showSetup(false);
     startBtn.classList.add("hidden");
     stopBtn.classList.remove("hidden");
     stateEl.textContent = "Sending…";

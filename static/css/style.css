@@ -954,3 +954,8 @@ body.stage-on .container {
 .meta-value.bad {
   color: var(--error);
 }
+
+#setup-canvas {
+  display: block;
+  margin-top: 4px;
+}
