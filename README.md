@@ -50,8 +50,13 @@ the tunnel is running, because the tunnel makes the site public.
 
 ```powershell
 node tests\check_vectors.js            # JS sender == old Python sender, byte for byte
-node tests\e2e_a.js rand-64k.bin 3 15  # needs app.py running and Google Chrome
+node tests\e2e.js a rand-64k.bin 15 3  # needs app.py running and Google Chrome
+node tests\e2e.js b rand-256k.bin 15    # method B (normal cimbar)
 ```
+
+The end-to-end test uses a fake camera (headless Chrome), so it checks that everything works,
+not real speed. To check that the old QR receiver still reads method A, run the old project's app on
+port 5001 and set `$env:RECEIVER_URL = "http://127.0.0.1:5001/receive"` before `node tests\e2e.js a`.
 
 To remake the vectors (uses the old project read-only, with its venv):
 
