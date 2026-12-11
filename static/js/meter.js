@@ -11,6 +11,7 @@
  *                                   bytes  = payload bytes in those units
  *   m.progress(fraction)            0..1 of the file
  *   m.extra(label, value)           method-specific lines for the stats
+ *   m.updateSetup({...})            fill in setup values only known later (wireSize, unitsNeeded)
  *   await m.finish(fileBytes)       file rebuilt: hashes it; clock stops when SHA-256 passes
  *   await m.report()                posts the result under the run code, fetches the sender's numbers
  *
@@ -69,6 +70,11 @@ const Meter = (() => {
         if (s.setup) return;
         s.setup = info;
         s.setupTs = now();
+      },
+
+      // Fill in setup values only known later (e.g. cimbar's compressed size, at the end).
+      updateSetup(fields) {
+        if (s.setup) Object.assign(s.setup, fields);
       },
 
       frame({ units = 0, useful = 0, bytes = 0 } = {}) {

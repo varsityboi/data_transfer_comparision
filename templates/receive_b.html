@@ -41,11 +41,46 @@
           <span class="meta-label">File</span>
           <span class="meta-value" id="recv-filename">—</span>
         </div>
+        <div class="meta-item">
+          <span class="meta-label">Progress</span>
+          <span class="meta-value" id="recv-progress-text">—</span>
+        </div>
+        <div class="progress-bar">
+          <div id="recv-progress-fill" class="progress-fill"></div>
+        </div>
         <p id="recv-status-msg" class="status-message">Starting camera…</p>
         <div class="diag-box">
           <div class="diag-head"><span class="diag-title">Speed meter (live)</span></div>
           <dl id="diag-live" class="diag-grid"></dl>
         </div>
+      </div>
+      <div id="status-complete" class="status-section hidden">
+        <div class="success-icon">✓</div>
+        <h4>Transfer complete</h4>
+        <p id="complete-filename"></p>
+        <div class="complete-stats">
+          <div class="meta-item">
+            <span class="meta-label">Time</span>
+            <span class="meta-value" id="complete-time">—</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Speed</span>
+            <span class="meta-value highlight" id="complete-speed">—</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">SHA-256</span>
+            <span class="meta-value" id="complete-sha">—</span>
+          </div>
+        </div>
+        <div class="diag-box">
+          <div class="diag-head">
+            <span class="diag-title">Transfer stats</span>
+            <button id="copy-stats-btn" type="button" class="diag-copy">Copy stats</button>
+          </div>
+          <dl id="diag-summary" class="diag-grid"></dl>
+        </div>
+        <button id="download-btn" class="btn btn-secondary">Download file</button>
+        <button id="reset-btn" class="btn btn-primary">Scan again</button>
       </div>
       <div id="status-error" class="status-section hidden">
         <div class="alert alert-error" id="error-message"></div>
@@ -62,5 +97,13 @@
 <script src="{{ url_for('static', filename='js/camera.js') }}"></script>
 <script src="{{ url_for('static', filename='js/meter.js') }}"></script>
 <script src="{{ url_for('static', filename='js/setupqr.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cimbar/cimbar-recv.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cimbar/cimbar-recv-page.js') }}"></script>
+<script>
+  // Main-thread libcimbar WASM (fountain decode + decompress), as upstream recv.html.
+  var Module = {
+    onRuntimeInitialized: function () { CimbarRecvPage.wasmReady(); },
+  };
+</script>
+<script src="{{ url_for('static', filename='vendor/cimbar/v0.6.9/cimbar_js.2026-11-18T0531.js') }}"></script>
 {% endblock %}

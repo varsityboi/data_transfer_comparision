@@ -1,10 +1,17 @@
 /**
  * Method B receiver page.
  *
- * Phase 1 (this file so far): camera on, read the setup QR with the ZXing worker
- * (same worker as method A). The setup QR gives the run code, cimbar mode, file and
- * SHA-256; the cimbar mode is taken from it, so there is no mode autodetect.
- * Phase 2 (cimbar decoding) is added next.
+ * 1. Camera on; read the setup QR with the ZXing worker (same worker as method A).
+ *    The setup QR gives run code, cimbar mode, file and SHA-256. The cimbar mode is
+ *    taken from it, so there is no mode autodetect.
+ * 2. After the setup QR: every camera frame goes to the cimbar workers (CimbarFrames,
+ *    as upstream). Each decoded frame goes to the fountain sink (CimbarSink) on the
+ *    main thread. When the sink returns a file id: read the compressed size, decompress,
+ *    SHA-256 check (meter.finish), post results under the run code.
+ *
+ * Meter units for cimbar = decoded cimbar frames. A frame counts as "useful" if its bytes
+ * were not seen before (a camera frame that catches the same screen frame again is a
+ * duplicate). Units needed = compressed size / bytes per frame, known at the end.
  */
 var CimbarRecvPage = (function () {
   const $ = (id) => document.getElementById(id);
@@ -17,16 +24,29 @@ var CimbarRecvPage = (function () {
   const stopBtn = $("stop-btn");
   const zoomSelect = $("zoom-select");
   const retryBtn = $("retry-btn");
+  const downloadBtn = $("download-btn");
+  const resetBtn = $("reset-btn");
+  const copyStatsBtn = $("copy-stats-btn");
   const statusIdle = $("status-idle");
   const statusActive = $("status-active");
+  const statusComplete = $("status-complete");
   const statusError = $("status-error");
   const recvFilename = $("recv-filename");
+  const recvProgressFill = $("recv-progress-fill");
+  const recvProgressText = $("recv-progress-text");
   const recvStatusMsg = $("recv-status-msg");
+  const completeFilename = $("complete-filename");
+  const completeTime = $("complete-time");
+  const completeSpeed = $("complete-speed");
+  const completeSha = $("complete-sha");
   const errorMessage = $("error-message");
   const diagLive = $("diag-live");
+  const diagSummary = $("diag-summary");
 
   const MAX_FRAME_DIM = 1600; // as method A, for the setup QR read
 
+  let mainWasmReady = false;
+  let workersReady = 0;
   let stream = null;
   let rvfcHandle = null;
   let animFrame = null;
@@ -36,17 +56,33 @@ var CimbarRecvPage = (function () {
 
   let meter = null;
   let setup = null;
+  let finishing = false;
+  let completedBlob = null;
+  let seen = null; // hashes of decoded frames (duplicate check)
+  let diag = null;
+
+  function newDiag() {
+    return { decoded: 0, failedExtract: 0, noData: 0, errors: 0, ms: 0, frames: 0, maxBytes: 0 };
+  }
 
   function showSection(section) {
-    [statusIdle, statusActive, statusError].forEach((el) => el.classList.add("hidden"));
+    [statusIdle, statusActive, statusComplete, statusError].forEach((el) => el.classList.add("hidden"));
     section.classList.remove("hidden");
   }
 
   function resetState() {
     meter = Meter.create({ method: "B" });
     setup = null;
+    finishing = false;
+    completedBlob = null;
+    seen = new Set();
+    diag = newDiag();
     diagLive.textContent = "";
+    diagSummary.textContent = "";
     recvFilename.textContent = "—";
+    recvProgressFill.style.width = "0%";
+    recvProgressText.textContent = "—";
+    CimbarFrames.setMode(0);
     showSection(statusIdle);
   }
 
@@ -62,6 +98,31 @@ var CimbarRecvPage = (function () {
       dl.children[i * 2].textContent = label;
       dl.children[i * 2 + 1].textContent = value;
     });
+  }
+
+  function updateExtras() {
+    const st = CimbarFrames.stats();
+    const n = diag.frames || 1;
+    meter.extra("Frame results", diag.decoded + " decoded · " + diag.failedExtract + " not found · " +
+      diag.noData + " found, no data · " + diag.errors + " errors");
+    meter.extra("Decode time", (diag.ms / n).toFixed(1) + " ms avg per frame (in worker)");
+    meter.extra("Decoder", st.workers + " cimbar workers · " + (st.videoFrame ? "VideoFrame" : "ImageBitmap") +
+      " · stalled " + st.stalled);
+  }
+
+  function renderLive() {
+    updateExtras();
+    renderPairs(diagLive, meter.live());
+  }
+
+  // FNV-1a over the frame's bytes: same bytes -> same frame -> duplicate.
+  function frameHash(b) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < b.length; i++) {
+      h ^= b[i];
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0) + ":" + b.length;
   }
 
   // ---- Setup QR (ZXing worker) ----
@@ -104,15 +165,21 @@ var CimbarRecvPage = (function () {
       recvStatusMsg.textContent = "This setup QR is for method " + s.method + ", not B. Open /receive/" + String(s.method).toLowerCase() + ".";
       return;
     }
+    if (!mainWasmReady) {
+      recvStatusMsg.textContent = "Still loading cimbar WASM…";
+      return; // read it again on a later frame
+    }
     setup = s;
+    CimbarSink.configure(s.mode_val); // mode from the setup QR: no autodetect
+    CimbarFrames.setMode(s.mode_val);
     const known = TestFiles.find(s.file);
     meter.setup({
       run: s.run,
       filename: s.file,
       fileSize: s.size,
-      wireSize: 0, // known after decoding (zstd-compressed size)
-      unitsNeeded: 0,
-      unitName: "chunks",
+      wireSize: 0, // compressed size, known at the end
+      unitsNeeded: 0, // known at the end
+      unitName: "frames",
       expectedSha: known ? known.sha256 : s.sha256,
     });
     meter.extra("cimbar mode", s.mode + " (" + s.mode_val + ")");
@@ -121,15 +188,109 @@ var CimbarRecvPage = (function () {
     overlayText.textContent = "Setup read ✓ press Start on the sender";
   }
 
+  // ---- cimbar results ----
+
+  function onWorkerResult(wid, data) {
+    if (finishing || !setup) return;
+    diag.frames++;
+    diag.ms += data.ms || 0;
+    if (!data.buff) {
+      if (data.failed_extract) diag.failedExtract++;
+      else if (data.nodata) diag.noData++;
+      else diag.errors++;
+      meter.frame({ units: 0 });
+      return;
+    }
+    const buff = data.buff;
+    if (buff.length === 0) {
+      diag.noData++;
+      meter.frame({ units: 0 });
+      return;
+    }
+    diag.decoded++;
+    if (buff.length > diag.maxBytes) diag.maxBytes = buff.length;
+    const h = frameHash(buff);
+    const isNew = !seen.has(h);
+    seen.add(h);
+    meter.frame({ units: 1, useful: isNew ? 1 : 0, bytes: buff.length });
+
+    const r = CimbarSink.on_decode(buff); // every decoded frame goes to the sink, as upstream
+    if (Array.isArray(r.report) && r.report.length) meter.progress(Math.max.apply(null, r.report));
+    if (r.id > 0) finishTransfer(r.id);
+    else if (meter.state.t0) {
+      recvStatusMsg.textContent = "Receiving… any frames help.";
+      overlayText.textContent = "Receiving…";
+    }
+  }
+
+  async function finishTransfer(id) {
+    if (finishing) return;
+    finishing = true;
+    recvStatusMsg.textContent = "Checking file…";
+    try {
+      const wire = CimbarSink.filesize(id);
+      const name = CimbarSink.filename(id);
+      const fileBytes = CimbarSink.decompress(id);
+      const perFrame = CimbarSink.bufsize();
+      meter.updateSetup({ wireSize: wire, unitsNeeded: Math.ceil(wire / perFrame) });
+      meter.extra("Bytes per full frame", perFrame + " (fountain chunks in one cimbar frame)");
+      if (name) meter.extra("Name in stream", name);
+      const ok = await meter.finish(fileBytes); // clock stops here
+      stopCamera();
+      completedBlob = new Blob([fileBytes], { type: "application/octet-stream" });
+      const r = meter.result();
+      completeFilename.textContent = setup.file + " (" + Meter.formatSize(fileBytes.length) + ")";
+      completeTime.textContent = r.seconds.toFixed(2) + " s";
+      completeSpeed.textContent = r.kbps.toFixed(2) + " KB/s";
+      completeSha.textContent = ok === true ? "PASS" : ok === false ? "FAIL" : "no known hash";
+      completeSha.className = "meta-value " + (ok === false ? "bad" : "highlight");
+      updateExtras();
+      renderPairs(diagSummary, meter.summary());
+      showSection(statusComplete);
+      await meter.report(); // post ours, fetch the sender's fps
+      renderPairs(diagSummary, meter.summary());
+    } catch (err) {
+      errorMessage.textContent = "Failed to rebuild the file: " + (err.message || err);
+      showSection(statusError);
+    }
+  }
+
+  async function copyStats() {
+    const text = meter.text();
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        ok = document.execCommand("copy");
+      } catch (e2) {
+        ok = false;
+      }
+      ta.remove();
+    }
+    copyStatsBtn.textContent = ok ? "Copied!" : "Copy failed";
+    setTimeout(() => (copyStatsBtn.textContent = "Copy stats"), 1500);
+  }
+
   // ---- Frame loop ----
 
   const supportsRVFC = typeof video.requestVideoFrameCallback === "function";
 
-  function tick() {
+  function tick(now) {
     if (!stream) return;
     meter.cameraFrame();
     try {
-      if (video.readyState === video.HAVE_ENOUGH_DATA && !setup) readSetupQR();
+      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        if (!setup) readSetupQR();
+        else CimbarFrames.on_frame(now).catch(() => {});
+      }
     } catch (e) {
       /* keep going */
     }
@@ -151,6 +312,9 @@ var CimbarRecvPage = (function () {
         throw new Error("This browser lacks Web Workers / OffscreenCanvas.");
       }
       initQrWorker();
+      if (!workersReady) {
+        CimbarFrames.init(video, onWorkerResult, (n) => (workersReady = n));
+      }
       const cam = await Camera.open({ zoom: parseFloat(zoomSelect.value) });
       stream = cam.stream;
       video.srcObject = stream;
@@ -170,7 +334,12 @@ var CimbarRecvPage = (function () {
       stopBtn.classList.remove("hidden");
       zoomSelect.disabled = true;
       showSection(statusActive);
-      liveTimer = setInterval(() => renderPairs(diagLive, meter.live()), 500);
+      liveTimer = setInterval(() => {
+        renderLive();
+        const p = meter.state.progress * 100;
+        recvProgressFill.style.width = p.toFixed(1) + "%";
+        recvProgressText.textContent = setup ? p.toFixed(1) + "%" : "—";
+      }, 500);
       schedule();
     } catch (err) {
       errorMessage.textContent = "Could not start the camera: " + (err.message || "permission denied");
@@ -200,16 +369,34 @@ var CimbarRecvPage = (function () {
     zoomSelect.disabled = false;
   }
 
+  // A new transfer needs a fresh fountain sink: reload the page (simplest, no stale WASM state).
+  function freshPage() {
+    location.reload();
+  }
+
   startBtn.addEventListener("click", startCamera);
   stopBtn.addEventListener("click", () => {
     stopCamera();
     resetState();
   });
-  retryBtn.addEventListener("click", startCamera);
+  retryBtn.addEventListener("click", freshPage);
+  resetBtn.addEventListener("click", freshPage);
+  copyStatsBtn.addEventListener("click", copyStats);
+  downloadBtn.addEventListener("click", () => {
+    if (!completedBlob || !setup) return;
+    const url = URL.createObjectURL(completedBlob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = setup.file;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
 
   resetState();
 
   return {
+    // called from the main-thread Module.onRuntimeInitialized (see receive_b.html)
+    wasmReady: () => (mainWasmReady = true),
     getSetup: () => setup, // used by tests
   };
 })();
