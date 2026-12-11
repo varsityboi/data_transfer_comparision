@@ -69,4 +69,15 @@ D:\qr_sharing\qr_data_transfer\.venv\Scripts\python.exe -B tools\make_vectors.py
 
 - QR generator: Nayuki QR Code generator (MIT), `static/vendor/qrcodegen.js`.
 - ZXing-C++ WASM reader (Apache-2.0), fflate (MIT), from the old project.
-- libcimbar (MPL-2.0) will be used from step 3; its files keep their licence headers.
+- libcimbar by sz3 (MPL-2.0, https://github.com/sz3/libcimbar), licence text in
+  `static/vendor/cimbar/LICENSE`:
+  - `static/vendor/cimbar/v0.6.9/`: the official v0.6.9 release WASM, **unchanged**
+    (where it came from and its SHA-256 are in `SOURCE.md` there).
+  - **Modified** copies of libcimbar web code. Each keeps the MPL header and lists what we changed:
+    - `static/js/cimbar/cimbar-send.js` (from `web/send.js`)
+    - `static/js/cimbar/cimbar-recv.js` (from `web/recv.js` and `web/zstd.js`)
+    - `static/js/cimbar/cimbar-recv-worker.js` (from `web/recv-worker.js`)
+  - These files stay under MPL-2.0 and open source. Any libcimbar C++ we change later
+    (method D) will be too.
+  - `cimbar-send-page.js` and `cimbar-recv-page.js` are our own code that calls them.
+- Decimen (AGPL) was used for ideas only. None of its code is in this repo.
