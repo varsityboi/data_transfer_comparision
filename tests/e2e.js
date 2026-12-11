@@ -16,13 +16,12 @@
  *        $env:RECEIVER_URL = "http://127.0.0.1:5001/receive"; node tests\e2e.js a
  * Note: a fake camera plays frames back cleanly, so this checks the code path, not real speed.
  */
-const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { sleep, launch, waitFor, fetchArray, dataUrlsToMjpeg, fakeCameraArgs } = require("./chrome");
 
 const BASE = "http://127.0.0.1:5000";
-const CHROME = process.env.CHROME || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const METHOD = (process.argv[2] || "a").toLowerCase();
 const FILE = process.argv[3] || "rand-64k.bin";
 const FPS = process.argv[4] || "15";
@@ -31,7 +30,6 @@ const RECEIVER_URL = process.env.RECEIVER_URL || BASE + "/receive/" + METHOD;
 const OLD_RECEIVER = !!process.env.RECEIVER_URL;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-" + METHOD + "-"));
 const FILE_SIZES = { "rand-64k.bin": 65536, "rand-256k.bin": 262144, "rand-1m.bin": 1048576 };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Per-method sender details. Each runs inside the sender page.
 const SENDERS = {
@@ -73,87 +71,11 @@ const SENDERS = {
   },
 };
 
-async function launch(port, extraArgs) {
-  const proc = spawn(
-    CHROME,
-    [
-      "--headless=new",
-      "--remote-debugging-port=" + port,
-      "--user-data-dir=" + path.join(TMP, "profile-" + port),
-      "--window-size=1100,1200",
-      "--enable-unsafe-swiftshader", // WebGL in headless Chrome (cimbar sender)
-      "--no-first-run",
-      "--no-default-browser-check",
-      ...extraArgs,
-      "about:blank",
-    ],
-    { stdio: "ignore" }
-  );
-  for (let i = 0; i < 50; i++) {
-    try {
-      const list = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
-      const page = list.find((t) => t.type === "page");
-      if (page) return { proc, cdp: await connect(page.webSocketDebuggerUrl) };
-    } catch (e) {}
-    await sleep(200);
-  }
-  throw new Error("Chrome did not start");
-}
-
-function connect(wsUrl) {
-  return new Promise((resolve) => {
-    const ws = new WebSocket(wsUrl);
-    let id = 0;
-    const waiting = new Map();
-    ws.onmessage = (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.id && waiting.has(msg.id)) {
-        waiting.get(msg.id)(msg);
-        waiting.delete(msg.id);
-      }
-    };
-    const send = (method, params = {}) =>
-      new Promise((res) => {
-        const n = ++id;
-        waiting.set(n, res);
-        ws.send(JSON.stringify({ id: n, method, params }));
-      });
-    const evaluate = async (expr) => {
-      const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
-      if (r.result && r.result.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails));
-      return r.result && r.result.result ? r.result.result.value : undefined;
-    };
-    const goto = async (url) => {
-      await send("Page.navigate", { url });
-      for (let i = 0; i < 100; i++) {
-        await sleep(100);
-        if ((await evaluate("document.readyState")) === "complete") return;
-      }
-    };
-    ws.onopen = () => resolve({ send, evaluate, goto, close: () => ws.close() });
-  });
-}
-
-async function waitFor(cdp, expr, ms, what) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await cdp.evaluate(expr)) return;
-    await sleep(250);
-  }
-  let live = "";
-  try {
-    live = await cdp.evaluate(
-      `Array.from(document.querySelectorAll("#diag-live dt")).map(d => d.textContent + ": " + d.nextElementSibling.textContent).join(" | ")`
-    );
-  } catch (e) {}
-  throw new Error("Timed out waiting for " + what + (live ? "\n  live meter: " + live : ""));
-}
-
 (async () => {
   const S = SENDERS[METHOD];
   if (!S) throw new Error("Unknown method " + METHOD + " (have: " + Object.keys(SENDERS).join(", ") + ")");
   console.log("Method " + METHOD.toUpperCase() + " sender: " + FILE + ", " + FPS + " fps" + (METHOD === "a" ? ", grid " + GRID : ""));
-  const snd = await launch(9333, []);
+  const snd = await launch(9333, TMP);
   let rcv = null;
   try {
     await snd.cdp.goto(BASE + "/send/" + METHOD);
@@ -172,12 +94,7 @@ async function waitFor(cdp, expr, ms, what) {
     await snd.cdp.evaluate(`window.__frames = []; ${S.hookFrames} document.getElementById("start-btn").click();`);
     await waitFor(snd.cdp, `window.__frames.length >= ${want}`, 120000, want + " frames");
     await snd.cdp.evaluate(`document.getElementById("stop-btn").click()`);
-    // Fetch in batches: all frames at once can be a ~200 MB message, too big for CDP.
-    const count = await snd.cdp.evaluate(`window.__frames.length`);
-    const frames = [];
-    for (let i = 0; i < count; i += 20) {
-      frames.push(...(await snd.cdp.evaluate(`window.__frames.slice(${i}, ${i + 20})`)));
-    }
+    const frames = await fetchArray(snd.cdp, "window.__frames"); // in batches: too big for one CDP message
     await sleep(500);
     const senderStats = await (await fetch(BASE + "/api/results/" + run)).json();
     const ss = senderStats.sender;
@@ -186,19 +103,12 @@ async function waitFor(cdp, expr, ms, what) {
       " ms, late ticks " + ss.late_ticks);
 
     // Fake camera: setup QR for ~2 s, then the data frames.
-    const jpeg = (d) => Buffer.from(d.split(",")[1], "base64");
-    const parts = [];
-    for (let i = 0; i < 60; i++) parts.push(jpeg(setupJpeg));
-    for (const f of frames) parts.push(jpeg(f));
+    const parts = [...Array(60).fill(setupJpeg), ...frames];
     const mjpeg = path.join(TMP, "camera.mjpeg");
-    fs.writeFileSync(mjpeg, Buffer.concat(parts));
+    fs.writeFileSync(mjpeg, dataUrlsToMjpeg(parts));
 
     console.log("Receiver: fake camera with " + parts.length + " frames, page " + RECEIVER_URL);
-    rcv = await launch(9334, [
-      "--use-fake-device-for-media-stream",
-      "--use-fake-ui-for-media-stream",
-      "--use-file-for-fake-video-capture=" + mjpeg,
-    ]);
+    rcv = await launch(9334, TMP, fakeCameraArgs(mjpeg));
     await rcv.cdp.goto(RECEIVER_URL);
     await sleep(1500); // let the WASM / workers load
     await rcv.cdp.evaluate(`document.getElementById("start-btn").click()`);

@@ -52,6 +52,7 @@ the tunnel is running, because the tunnel makes the site public.
 node tests\check_vectors.js            # JS sender == old Python sender, byte for byte
 node tests\e2e.js a rand-64k.bin 15 3  # needs app.py running and Google Chrome
 node tests\e2e.js b rand-256k.bin 15    # method B (normal cimbar)
+node tests\faithful_b.js rand-64k.bin   # method B vs the official libcimbar web app (needs ..\libcimbar)
 ```
 
 The end-to-end test uses a fake camera (headless Chrome), so it checks that everything works,
