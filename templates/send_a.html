@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Send A — {{ method_name }}{% endblock %}
+{% block body_class %}send-page{% endblock %}
+{% block content %}
+<div id="send-settings" class="status-card send-settings">
+  <h3>Method A: {{ method_name }}</h3>
+  <div class="form-row">
+    <label for="file-select">Test file</label>
+    <select id="file-select"></select>
+  </div>
+  <div class="form-row">
+    <label for="grid-select">Grid</label>
+    <select id="grid-select">
+      <option value="1">1 × 1</option>
+      <option value="2">2 × 2</option>
+      <option value="3" selected>3 × 3</option>
+      <option value="4">4 × 4</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label for="fps-input">Target fps: <strong id="fps-value">15</strong></label>
+    <input id="fps-input" type="range" min="5" max="30" step="1" value="15">
+  </div>
+  <button id="prepare-btn" class="btn btn-primary">Show setup QR</button>
+  <p id="prepare-msg" class="status-message"></p>
+</div>
+
+<div id="send-stage" class="send-stage hidden">
+  <canvas id="send-canvas"></canvas>
+  <div class="send-bar">
+    <span class="run-code">Run <strong id="run-code">—</strong></span>
+    <span id="send-state" class="send-state">Setup QR: scan it with the receiver, then press Start.</span>
+    <span id="send-live" class="send-live"></span>
+    <button id="start-btn" class="btn btn-primary">Start</button>
+    <button id="stop-btn" class="btn btn-secondary hidden">Stop</button>
+    <button id="fullscreen-btn" class="btn btn-secondary">Fullscreen</button>
+    <button id="back-btn" class="btn btn-secondary">Settings</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/fflate.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/qrcodegen.js') }}"></script>
+<script src="{{ url_for('static', filename='js/testfiles.js') }}"></script>
+<script src="{{ url_for('static', filename='js/runcode.js') }}"></script>
+<script src="{{ url_for('static', filename='js/sendmeter.js') }}"></script>
+<script src="{{ url_for('static', filename='js/qr/fountain.js') }}"></script>
+<script src="{{ url_for('static', filename='js/qr/protocol.js') }}"></script>
+<script src="{{ url_for('static', filename='js/qr/qr-encode.js') }}"></script>
+<script src="{{ url_for('static', filename='js/qr/qr-send.js') }}"></script>
+{% endblock %}

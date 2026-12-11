@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Transfer speed comparison{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <div class="bg-gradient"></div>
+  <nav class="nav">
+    <a href="{{ url_for('index') }}" class="nav-brand">
+      <span class="nav-icon">◈</span>
+      Screen → camera speed test
+    </a>
+    {% if method %}
+    <div class="nav-links">
+      <a href="{{ url_for('send', method=method) }}" class="nav-link {% if request.endpoint == 'send' %}active{% endif %}">Send {{ method|upper }}</a>
+      <a href="{{ url_for('receive', method=method) }}" class="nav-link {% if request.endpoint == 'receive' %}active{% endif %}">Receive {{ method|upper }}</a>
+    </div>
+    {% endif %}
+  </nav>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

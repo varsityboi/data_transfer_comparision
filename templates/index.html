@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-header">
+  <h1>Screen → camera speed test</h1>
+  <p>Open <strong>Send</strong> on the laptop and <strong>Receive</strong> on the phone, for the same method.</p>
+</section>
+
+<div class="method-list">
+  {% for key, name in methods.items() %}
+  <div class="status-card method-card">
+    <h3>Method {{ key|upper }}: {{ name }}</h3>
+    <div class="method-links">
+      <a class="btn btn-primary" href="{{ url_for('send', method=key) }}">Send (laptop)</a>
+      <a class="btn btn-secondary" href="{{ url_for('receive', method=key) }}">Receive (phone)</a>
+    </div>
+  </div>
+  {% endfor %}
+  <div class="status-card method-card muted">
+    <h3>Coming next</h3>
+    <p>B: normal cimbar · C: cimbar grid · D: cimbar with more colours / shapes</p>
+  </div>
+</div>
+{% endblock %}

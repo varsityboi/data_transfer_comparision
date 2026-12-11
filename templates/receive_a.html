@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Receive A — {{ method_name }}{% endblock %}
+{% block content %}
+<div class="receive-layout">
+  <div class="camera-panel">
+    <div class="camera-wrapper">
+      <video id="camera" autoplay playsinline muted></video>
+      <div id="camera-overlay" class="camera-overlay hidden">
+        <p id="overlay-text">Aim at the setup QR</p>
+      </div>
+      <div id="camera-placeholder" class="camera-placeholder">
+        <div class="placeholder-icon">📷</div>
+        <p>Camera preview will appear here</p>
+      </div>
+    </div>
+    <div class="camera-controls">
+      <label class="zoom-label">Zoom
+        <select id="zoom-select">
+          <option value="1" selected>1×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+        </select>
+      </label>
+      <button id="start-btn" class="btn btn-primary">Start camera</button>
+      <button id="stop-btn" class="btn btn-secondary hidden">Stop</button>
+    </div>
+  </div>
+
+  <div class="receive-status">
+    <div class="status-card">
+      <h3>Method A: {{ method_name }}</h3>
+      <div id="status-idle" class="status-section">
+        <p class="status-message">
+          1. On the laptop, press <strong>Show setup QR</strong>.<br>
+          2. Here, press <strong>Start camera</strong> and aim at it.<br>
+          3. When the setup is read, press <strong>Start</strong> on the laptop.
+        </p>
+      </div>
+      <div id="status-active" class="status-section hidden">
+        <div class="meta-item">
+          <span class="meta-label">File</span>
+          <span class="meta-value" id="recv-filename">—</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Blocks recovered</span>
+          <span class="meta-value" id="recv-progress-text">—</span>
+        </div>
+        <div class="progress-bar">
+          <div id="recv-progress-fill" class="progress-fill"></div>
+        </div>
+        <p id="recv-status-msg" class="status-message">Starting camera…</p>
+        <div class="diag-box">
+          <div class="diag-head"><span class="diag-title">Speed meter (live)</span></div>
+          <dl id="diag-live" class="diag-grid"></dl>
+        </div>
+      </div>
+      <div id="status-complete" class="status-section hidden">
+        <div class="success-icon">✓</div>
+        <h4>Transfer complete</h4>
+        <p id="complete-filename"></p>
+        <div class="complete-stats">
+          <div class="meta-item">
+            <span class="meta-label">Time</span>
+            <span class="meta-value" id="complete-time">—</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Speed</span>
+            <span class="meta-value highlight" id="complete-speed">—</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">SHA-256</span>
+            <span class="meta-value" id="complete-sha">—</span>
+          </div>
+        </div>
+        <div class="diag-box">
+          <div class="diag-head">
+            <span class="diag-title">Transfer stats</span>
+            <button id="copy-stats-btn" type="button" class="diag-copy">Copy stats</button>
+          </div>
+          <dl id="diag-summary" class="diag-grid"></dl>
+        </div>
+        <button id="download-btn" class="btn btn-secondary">Download file</button>
+        <button id="reset-btn" class="btn btn-primary">Scan again</button>
+      </div>
+      <div id="status-error" class="status-section hidden">
+        <div class="alert alert-error" id="error-message"></div>
+        <button id="retry-btn" class="btn btn-secondary">Try again</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/fflate.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/testfiles.js') }}"></script>
+<script src="{{ url_for('static', filename='js/runcode.js') }}"></script>
+<script src="{{ url_for('static', filename='js/camera.js') }}"></script>
+<script src="{{ url_for('static', filename='js/meter.js') }}"></script>
+<script src="{{ url_for('static', filename='js/qr/fountain.js') }}"></script>
+<script src="{{ url_for('static', filename='js/qr/protocol.js') }}"></script>
+<script src="{{ url_for('static', filename='js/qr/qr-recv.js') }}"></script>
+{% endblock %}

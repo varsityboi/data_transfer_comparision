@@ -1,0 +1,21 @@
+# secrets
+.env
+.env.*
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Node (never committed)
+node_modules/
+
+# editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# cloudflared binary if dropped in the repo folder
+cloudflared.exe
