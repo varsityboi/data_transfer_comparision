@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Send B — {{ method_name }}{% endblock %}
+{% block body_class %}send-page{% endblock %}
+{% block content %}
+<div id="send-settings" class="status-card send-settings">
+  <h3>Method B: {{ method_name }}</h3>
+  <div class="form-row">
+    <label for="file-select">Test file</label>
+    <select id="file-select"></select>
+  </div>
+  <div class="form-row">
+    <label>cimbar mode</label>
+    <select disabled><option>B (libcimbar default)</option></select>
+  </div>
+  <div class="form-row">
+    <label for="fps-input">Target fps: <strong id="fps-value">15</strong></label>
+    <input id="fps-input" type="range" min="5" max="30" step="1" value="15">
+  </div>
+  <button id="prepare-btn" class="btn btn-primary">Prepare</button>
+  <p id="prepare-msg" class="status-message"></p>
+  <p class="status-message small">⚠️ Flashing images. Photosensitivity warning.</p>
+</div>
+
+<div id="send-stage" class="send-stage hidden">
+  <canvas id="canvas"></canvas>
+  <div class="send-bar">
+    <span class="run-code">Run <strong id="run-code">—</strong></span>
+    <span id="send-state" class="send-state"></span>
+    <span id="send-live" class="send-live"></span>
+    <button id="start-btn" class="btn btn-primary">Start</button>
+    <button id="stop-btn" class="btn btn-secondary hidden">Stop</button>
+    <button id="fullscreen-btn" class="btn btn-secondary">Fullscreen</button>
+    <button id="back-btn" class="btn btn-secondary">Settings</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/testfiles.js') }}"></script>
+<script src="{{ url_for('static', filename='js/runcode.js') }}"></script>
+<script src="{{ url_for('static', filename='js/sendmeter.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cimbar/cimbar-send.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cimbar/cimbar-send-page.js') }}"></script>
+<script>
+  // The libcimbar WASM uses this global Module (as upstream index.html does).
+  var Module = {
+    canvas: document.getElementById("canvas"),
+    onRuntimeInitialized: function () { CimbarSendPage.ready(); },
+  };
+  (function () {
+    var t = document.createElement("canvas");
+    if (!t.getContext("webgl2") && !t.getContext("webgl")) CimbarSendPage.webglMissing();
+  })();
+</script>
+<script src="{{ url_for('static', filename='vendor/cimbar/v0.6.9/cimbar_js.2026-11-18T0531.js') }}"></script>
+{% endblock %}

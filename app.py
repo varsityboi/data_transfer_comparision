@@ -13,6 +13,7 @@ import re
 import time
 
 from flask import Flask, abort, jsonify, render_template, request
+from jinja2 import TemplateNotFound
 
 # .wasm must be served as application/wasm for streaming compile.
 mimetypes.add_type("application/wasm", ".wasm")
@@ -22,6 +23,7 @@ app.config["MAX_CONTENT_LENGTH"] = 64 * 1024  # results are small JSON
 
 METHODS = {
     "a": "QR grid + fountain code",
+    "b": "normal cimbar (mode B)",
 }
 
 RUN_RE = re.compile(r"^[A-Z0-9]{4,8}$")
@@ -38,18 +40,24 @@ def index():
     return render_template("index.html", methods=METHODS)
 
 
-@app.route("/send/<method>")
-def send(method):
+def _method_page(kind, method):
+    """Render send_<m>.html / receive_<m>.html; 404 if the method or page doesn't exist yet."""
     if method not in METHODS:
         abort(404)
-    return render_template(f"send_{method}.html", method=method, method_name=METHODS[method])
+    try:
+        return render_template(f"{kind}_{method}.html", method=method, method_name=METHODS[method])
+    except TemplateNotFound:
+        abort(404)
+
+
+@app.route("/send/<method>")
+def send(method):
+    return _method_page("send", method)
 
 
 @app.route("/receive/<method>")
 def receive(method):
-    if method not in METHODS:
-        abort(404)
-    return render_template(f"receive_{method}.html", method=method, method_name=METHODS[method])
+    return _method_page("receive", method)
 
 
 @app.route("/api/results", methods=["POST"])
