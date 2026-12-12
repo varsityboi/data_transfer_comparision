@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Send C — {{ method_name }}{% endblock %}
+{% block body_class %}send-page{% endblock %}
+{% block content %}
+<div id="send-settings" class="status-card send-settings">
+  <h3>Method C: {{ method_name }}</h3>
+  <div class="form-row">
+    <label for="file-select">Test file</label>
+    <select id="file-select"></select>
+  </div>
+  <div class="form-row">
+    <label>Layout</label>
+    <select disabled><option>1x2 (two side by side)</option></select>
+  </div>
+  <div class="form-row">
+    <label for="mode-select">cimbar mode</label>
+    <select id="mode-select">
+      <option value="B" selected>B (most data per code)</option>
+      <option value="Bm">Bm (less tall)</option>
+      <option value="Bu">Bu (smallest)</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label for="size-select">On screen</label>
+    <select id="size-select">
+      <option value="fit" selected>fit the window</option>
+      <option value="sharp">sharp: 1 code pixel = 1 screen pixel</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label for="fps-input">Target fps: <strong id="fps-value">15</strong></label>
+    <input id="fps-input" type="range" min="5" max="30" step="1" value="15">
+  </div>
+  <button id="prepare-btn" class="btn btn-primary">Prepare</button>
+  <p id="prepare-msg" class="status-message"></p>
+  <p class="status-message small">⚠️ Flashing images. Photosensitivity warning.</p>
+</div>
+
+<div id="send-stage" class="send-stage hidden">
+  <canvas id="grid-canvas"></canvas>
+  <div class="send-bar">
+    <span class="run-code">Run <strong id="run-code">—</strong></span>
+    <span id="send-state" class="send-state"></span>
+    <span id="send-live" class="send-live"></span>
+    <span id="size-info"></span>
+    <button id="start-btn" class="btn btn-primary">Start</button>
+    <button id="stop-btn" class="btn btn-secondary hidden">Stop</button>
+    <button id="fullscreen-btn" class="btn btn-secondary">Fullscreen</button>
+    <button id="back-btn" class="btn btn-secondary">Settings</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/testfiles.js') }}"></script>
+<script src="{{ url_for('static', filename='js/runcode.js') }}"></script>
+<script src="{{ url_for('static', filename='js/sendmeter.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cimbar/cimbar-grid-send-page.js') }}"></script>
+{% endblock %}

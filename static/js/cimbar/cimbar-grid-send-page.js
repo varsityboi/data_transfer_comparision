@@ -1,0 +1,300 @@
+/**
+ * Method C sender page: several cimbar codes on screen at once.
+ *
+ * The file is cut into parts, one per code. Each code has its own worker with its own WASM
+ * encoder (cimbar-send-worker.js) and its own encode id, so the receiver can tell the parts apart.
+ * The workers send finished frames back as bitmaps. On each due tick we paint all codes together
+ * on one canvas, so the grid counts as ONE frame shown. Pacing and meter are the same as A and B:
+ * if any code is not ready when due, the whole tick is late.
+ */
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const MODES = { B: 68, Bm: 67, Bu: 66 }; // upstream mode values
+  const LAYOUT = { name: "1x2", cols: 2, rows: 1 };
+  const CODES = LAYOUT.cols * LAYOUT.rows;
+  const GAP = 32; // white px between codes
+  const FIRST_ENCODE_ID = 110; // the id a fresh upstream sender uses; the receiver needs id % 8 to differ
+
+  const fileSelect = $("file-select");
+  const fpsInput = $("fps-input");
+  const prepareBtn = $("prepare-btn");
+  const prepareMsg = $("prepare-msg");
+  const settingsBox = $("send-settings");
+  const stage = $("send-stage");
+  const grid = $("grid-canvas");
+  const ctx = grid.getContext("2d");
+  const stateEl = $("send-state");
+  const liveEl = $("send-live");
+  const startBtn = $("start-btn");
+  const stopBtn = $("stop-btn");
+
+  let workers = [];
+  let job = 0; // goes up on every Prepare, so late replies from an older one are ignored
+  let codeW = 0, codeH = 0;
+  let frames = []; // one ready bitmap per code
+  let buildMs = 0; // slowest code of the frame being built
+  let waiting = null; // { count, resolve, reject } while workers load or prepare
+  let meter = null;
+  let fps = 15;
+  let size = "fit";
+  let running = false;
+  let nextDue = 0;
+  let liveTimer = null;
+  let wakeLock = null;
+
+  for (const f of TestFiles.FILES) {
+    fileSelect.add(new Option(f.name + " (" + Math.round(f.size / 1024) + " KB)", f.name));
+  }
+  fileSelect.value = "rand-256k.bin";
+  fpsInput.addEventListener("input", () => ($("fps-value").textContent = fpsInput.value));
+
+  // ---- Workers ----
+
+  function waitForAll(send) {
+    return new Promise((resolve, reject) => {
+      waiting = { count: CODES, resolve, reject };
+      send();
+    });
+  }
+
+  function fail(message) {
+    if (waiting) {
+      waiting.reject(new Error(message));
+      waiting = null;
+    } else {
+      stopSending();
+      stateEl.textContent = "Error: " + message;
+    }
+  }
+
+  function onWorkerMessage(i, d) {
+    if (d.job !== undefined && d.job !== job) {
+      if (d.bitmap) d.bitmap.close();
+      return;
+    }
+    if (d.type === "error") return fail("code " + (i + 1) + ": " + d.message);
+    if (d.type === "frame") {
+      frames[i] = d.bitmap;
+      buildMs = Math.max(buildMs, d.ms);
+      if (allReady()) meter.built(buildMs);
+      return;
+    }
+    if (d.type === "prepared") {
+      codeW = d.width;
+      codeH = d.height;
+    }
+    if (waiting && --waiting.count === 0) { // "ready" or "prepared" from every worker
+      waiting.resolve();
+      waiting = null;
+    }
+  }
+
+  function startWorkers() {
+    return waitForAll(() => {
+      for (let i = 0; i < CODES; i++) {
+        const w = new Worker("/static/js/cimbar/cimbar-send-worker.js");
+        w.onmessage = (e) => onWorkerMessage(i, e.data);
+        w.onerror = (e) => fail("worker " + (i + 1) + ": " + (e.message || "could not load"));
+        workers.push(w);
+      }
+    });
+  }
+
+  // Cut the file into one part per code (the first parts are 1 byte longer if it doesn't divide).
+  function splitFile(bytes) {
+    const out = [];
+    let at = 0;
+    for (let i = 0; i < CODES; i++) {
+      const len = Math.ceil((bytes.length - at) / (CODES - i));
+      out.push(bytes.slice(at, at + len));
+      at += len;
+    }
+    return out;
+  }
+
+  const allReady = () => frames.length === CODES && frames.every(Boolean);
+
+  function buildNext() {
+    for (const b of frames) if (b) b.close();
+    frames = new Array(CODES).fill(null);
+    buildMs = 0;
+    for (const w of workers) w.postMessage({ type: "build", job });
+  }
+
+  // ---- Drawing ----
+
+  function paintGrid() {
+    frames.forEach((b, i) => {
+      const col = i % LAYOUT.cols, row = Math.floor(i / LAYOUT.cols);
+      ctx.drawImage(b, col * (codeW + GAP), row * (codeH + GAP));
+    });
+  }
+
+  // "fit" shrinks or grows the grid to the window; "sharp" shows 1 code pixel as 1 screen pixel.
+  function scaleCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = window.innerWidth - 8;
+    const h = window.innerHeight - document.querySelector(".send-bar").offsetHeight - 8;
+    const fit = Math.min(w / grid.width, h / grid.height);
+    const scale = size === "sharp" ? 1 / dpr : fit;
+    grid.style.width = grid.width * scale + "px";
+    grid.style.height = grid.height * scale + "px";
+    $("size-info").textContent =
+      "shown at " + Math.round(scale * dpr * 100) + "%" + (scale > fit + 0.001 ? " (does not fit, press Fullscreen)" : "");
+  }
+
+  // ---- Frame loop (same pacing as methods A and B) ----
+
+  function tick(ts) {
+    if (!running) return;
+    requestAnimationFrame(tick);
+    const interval = 1000 / fps;
+    if (nextDue && ts < nextDue - 2) return; // 2 ms slack for timer jitter
+    if (!allReady()) {
+      meter.lateTick();
+      return;
+    }
+    paintGrid();
+    meter.frameShown(ts);
+    nextDue = nextDue && ts - nextDue < interval ? nextDue + interval : ts + interval;
+    buildNext();
+  }
+
+  function showLive() {
+    const s = meter.stats();
+    liveEl.textContent =
+      "Frame " + meter.shown() + " · shown " + meter.liveFps().toFixed(1) + " fps (target " + fps + ")" +
+      " · build " + s.build_ms_avg + " ms · late " + s.late_ticks;
+  }
+
+  // ---- Buttons ----
+
+  function showStage(on) {
+    stage.classList.toggle("hidden", !on);
+    settingsBox.classList.toggle("hidden", on);
+    document.body.classList.toggle("stage-on", on);
+  }
+
+  prepareBtn.addEventListener("click", async () => {
+    prepareBtn.disabled = true;
+    prepareMsg.textContent = "Preparing…";
+    try {
+      const name = fileSelect.value;
+      const mode = $("mode-select").value;
+      const bytes = TestFiles.generate(name);
+      const parts = splitFile(bytes);
+      fps = parseInt(fpsInput.value, 10);
+      size = $("size-select").value;
+      job++;
+      await waitForAll(() => {
+        workers.forEach((w, i) =>
+          w.postMessage({
+            type: "prepare",
+            job,
+            modeVal: MODES[mode],
+            name: name + "." + (i + 1) + "of" + CODES,
+            bytes: parts[i],
+            encodeId: FIRST_ENCODE_ID + i,
+          })
+        );
+      });
+
+      grid.width = LAYOUT.cols * codeW + (LAYOUT.cols - 1) * GAP;
+      grid.height = LAYOUT.rows * codeH + (LAYOUT.rows - 1) * GAP;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, grid.width, grid.height);
+
+      const run = RunCode.make();
+      meter = SendMeter.create({
+        run,
+        method: "C",
+        settings: {
+          file: name,
+          file_size: bytes.length,
+          mode,
+          grid: LAYOUT.name,
+          size,
+          fps,
+          canvas: grid.width + "x" + grid.height,
+        },
+      });
+      buildNext(); // first frame of every code ready for the first paint
+      $("run-code").textContent = run;
+      stateEl.textContent = "Ready. Press Start.";
+      liveEl.textContent = name + " in " + CODES + " parts · mode " + mode + " · " + fps + " fps";
+      startBtn.textContent = "Start";
+      startBtn.classList.remove("hidden");
+      stopBtn.classList.add("hidden");
+      prepareMsg.textContent = "";
+      showStage(true);
+      scaleCanvas();
+    } catch (e) {
+      prepareMsg.textContent = "Could not prepare: " + (e.message || e);
+      showStage(false);
+    } finally {
+      prepareBtn.disabled = false;
+    }
+  });
+
+  startBtn.addEventListener("click", async () => {
+    if (running) return;
+    running = true;
+    nextDue = 0;
+    meter.start();
+    startBtn.classList.add("hidden");
+    stopBtn.classList.remove("hidden");
+    stateEl.textContent = "Sending…";
+    liveTimer = setInterval(showLive, 500);
+    requestAnimationFrame(tick);
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+    } catch (e) {
+      wakeLock = null;
+    }
+  });
+
+  function stopSending() {
+    if (!running) return;
+    running = false;
+    meter.stop();
+    clearInterval(liveTimer);
+    if (wakeLock) wakeLock.release().catch(() => {});
+    wakeLock = null;
+    const s = meter.stats();
+    stateEl.textContent = "Stopped.";
+    liveEl.textContent =
+      s.frames_shown + " frames · shown " + s.fps_shown + " fps (target " + fps + ") · late " + s.late_ticks;
+    stopBtn.classList.add("hidden");
+    startBtn.textContent = "Resume";
+    startBtn.classList.remove("hidden");
+  }
+
+  stopBtn.addEventListener("click", stopSending);
+
+  $("back-btn").addEventListener("click", () => {
+    stopSending();
+    showStage(false);
+    if (document.fullscreenElement) document.exitFullscreen();
+  });
+
+  $("fullscreen-btn").addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  });
+
+  window.addEventListener("resize", () => {
+    if (!stage.classList.contains("hidden")) scaleCanvas();
+  });
+
+  // ---- Load the WASM in every worker, then allow Prepare ----
+
+  prepareBtn.disabled = true;
+  prepareMsg.textContent = "Loading cimbar WASM…";
+  startWorkers().then(
+    () => {
+      prepareBtn.disabled = false;
+      prepareMsg.textContent = "";
+    },
+    (e) => (prepareMsg.textContent = "Could not load cimbar: " + e.message)
+  );
+})();

@@ -7,6 +7,8 @@
  *    it makes the same _cimbare_encode calls in the same chunk size, then the same flush call
  *  - the frame loop (nextFrame) moved to our page script, so all methods share one pacing
  *    and one sender meter; render()/nextFrame() below are the same two WASM calls upstream makes
+ *  - importBytes can take an encode_id (method C: each part needs its own). Without one it is
+ *    -1, as upstream: the WASM picks the next id itself
  * The WASM calls and their order are unchanged.
  */
 var CimbarSend = function () {
@@ -30,10 +32,10 @@ var CimbarSend = function () {
     return wasmData;
   }
 
-  function encode_init(filename) {
+  function encode_init(filename, encodeId) {
     const wasmFn = copyToWasmHeap(new TextEncoder("utf-8").encode(filename));
     try {
-      return Module._cimbare_init_encode(wasmFn.byteOffset, wasmFn.length, -1);
+      return Module._cimbare_init_encode(wasmFn.byteOffset, wasmFn.length, encodeId);
     } finally {
       Module._free(wasmFn.byteOffset);
     }
@@ -56,9 +58,9 @@ var CimbarSend = function () {
     },
 
     // upstream: importFile(file). Same chunk size, same calls, same final flush.
-    importBytes: function (filename, bytes) {
+    importBytes: function (filename, bytes, encodeId = -1) {
       const chunkSize = Module._cimbare_encode_bufsize() * 16;
-      let res = encode_init(filename);
+      let res = encode_init(filename, encodeId);
       if (res < 0) return res;
       for (let offset = 0; offset < bytes.length; offset += chunkSize) {
         const slice = bytes.subarray(offset, Math.min(bytes.length, offset + chunkSize));

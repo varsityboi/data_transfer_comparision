@@ -24,6 +24,7 @@ app.config["MAX_CONTENT_LENGTH"] = 64 * 1024  # results are small JSON
 METHODS = {
     "a": "QR grid + fountain code",
     "b": "normal cimbar (mode B)",
+    "c": "cimbar grid (2 codes at once)",
 }
 
 RUN_RE = re.compile(r"^[A-Z0-9]{4,8}$")
