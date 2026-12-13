@@ -38,6 +38,20 @@ It prints an address like `https://something-random.trycloudflare.com` (new each
 Use `127.0.0.1`, not `localhost`: Flask listens on IPv4 only. Keep `FLASK_DEBUG` off while
 the tunnel is running, because the tunnel makes the site public.
 
+## Deploy on Render (Free)
+
+Render dashboard -> New -> Web Service -> pick this GitHub repo.
+
+- Runtime: Python (version comes from `.python-version`)
+- Build command: `pip install -r requirements.txt`
+- Start command: `gunicorn app:app --workers 2 --bind 0.0.0.0:$PORT`
+- Instance type: Free (sleeps when idle; first load takes about 50 s)
+- Environment variables (typed into Render, never in git):
+  - `DATABASE_URL`: the Neon connection string
+  - `WRITE_KEY`: the secret that pages ask for once per device before saving results
+
+Every push to `main` deploys again.
+
 ## How a test run works
 
 1. Laptop: pick a test file, grid and fps, press **Show setup QR**. The page shows a run code.
