@@ -4,6 +4,8 @@
  * A normal QR (ECC M, any mask) holding JSON:
  *   { "t": "setup", "v": 1, "run", "method", "mode", "mode_val", "grid",
  *     "file", "size", "sha256" }
+ * Method C adds "parts": [{ "id", "size" }, ...], one per code in reading order: the cimbar
+ * encode id and the byte count of that part. Joined in this order they give the file.
  * The sender shows it before Start; the receiver reads it first, takes the cimbar
  * mode from it (no autodetect) and the run code to join the results.
  * (Method A uses its v3 manifest QR as the setup QR instead.)

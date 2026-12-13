@@ -6,6 +6,9 @@
  * The workers send finished frames back as bitmaps. On each due tick we paint all codes together
  * on one canvas, so the grid counts as ONE frame shown. Pacing and meter are the same as A and B:
  * if any code is not ready when due, the whole tick is late.
+ *
+ * Before Start, one setup QR (run code, mode, layout, file, SHA-256, parts) is shown instead of
+ * the codes; Start swaps them, as in method B.
  */
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -21,6 +24,7 @@
   const prepareMsg = $("prepare-msg");
   const settingsBox = $("send-settings");
   const stage = $("send-stage");
+  const setupCanvas = $("setup-canvas");
   const grid = $("grid-canvas");
   const ctx = grid.getContext("2d");
   const stateEl = $("send-state");
@@ -37,6 +41,8 @@
   let meter = null;
   let fps = 15;
   let size = "fit";
+  let setupBytes = null;
+  let showingSetup = false;
   let running = false;
   let nextDue = 0;
   let liveTimer = null;
@@ -139,8 +145,16 @@
     const scale = size === "sharp" ? 1 / dpr : fit;
     grid.style.width = grid.width * scale + "px";
     grid.style.height = grid.height * scale + "px";
+    if (showingSetup) SetupQR.draw(setupCanvas, setupBytes, Math.floor(Math.min(w, h)));
     $("size-info").textContent =
       "shown at " + Math.round(scale * dpr * 100) + "%" + (scale > fit + 0.001 ? " (does not fit, press Fullscreen)" : "");
+  }
+
+  function showSetup(on) {
+    showingSetup = on;
+    setupCanvas.classList.toggle("hidden", !on);
+    grid.classList.toggle("hidden", on);
+    scaleCanvas();
   }
 
   // ---- Frame loop (same pacing as methods A and B) ----
@@ -175,6 +189,11 @@
     document.body.classList.toggle("stage-on", on);
   }
 
+  async function sha256Hex(bytes) {
+    const h = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
   prepareBtn.addEventListener("click", async () => {
     prepareBtn.disabled = true;
     prepareMsg.textContent = "Preparing…";
@@ -205,6 +224,17 @@
       ctx.fillRect(0, 0, grid.width, grid.height);
 
       const run = RunCode.make();
+      setupBytes = SetupQR.make({
+        run,
+        method: "C",
+        mode,
+        mode_val: MODES[mode],
+        grid: LAYOUT.name,
+        file: name,
+        size: bytes.length,
+        sha256: await sha256Hex(bytes),
+        parts: parts.map((p, i) => ({ id: FIRST_ENCODE_ID + i, size: p.length })),
+      });
       meter = SendMeter.create({
         run,
         method: "C",
@@ -220,14 +250,14 @@
       });
       buildNext(); // first frame of every code ready for the first paint
       $("run-code").textContent = run;
-      stateEl.textContent = "Ready. Press Start.";
+      stateEl.textContent = "Setup QR: scan it with the receiver, then press Start.";
       liveEl.textContent = name + " in " + CODES + " parts · mode " + mode + " · " + fps + " fps";
       startBtn.textContent = "Start";
       startBtn.classList.remove("hidden");
       stopBtn.classList.add("hidden");
       prepareMsg.textContent = "";
       showStage(true);
-      scaleCanvas();
+      showSetup(true);
     } catch (e) {
       prepareMsg.textContent = "Could not prepare: " + (e.message || e);
       showStage(false);
@@ -241,6 +271,7 @@
     running = true;
     nextDue = 0;
     meter.start();
+    showSetup(false);
     startBtn.classList.add("hidden");
     stopBtn.classList.remove("hidden");
     stateEl.textContent = "Sending…";

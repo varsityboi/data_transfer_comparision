@@ -37,6 +37,7 @@
 </div>
 
 <div id="send-stage" class="send-stage hidden">
+  <canvas id="setup-canvas" class="hidden"></canvas>
   <canvas id="grid-canvas"></canvas>
   <div class="send-bar">
     <span class="run-code">Run <strong id="run-code">—</strong></span>
@@ -52,7 +53,9 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='vendor/qrcodegen.js') }}"></script>
 <script src="{{ url_for('static', filename='js/testfiles.js') }}"></script>
+<script src="{{ url_for('static', filename='js/setupqr.js') }}"></script>
 <script src="{{ url_for('static', filename='js/runcode.js') }}"></script>
 <script src="{{ url_for('static', filename='js/sendmeter.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cimbar/cimbar-grid-send-page.js') }}"></script>
