@@ -13,7 +13,7 @@
  *                setup QR (no autodetect), and a callback per worker reply.
  *                Added for method C: on_frame(now, crop, tag) can send just one region of the
  *                camera frame (VideoFrame visibleRect / createImageBitmap rectangle), and the
- *                tag comes back with the worker's reply.
+ *                tag comes back with the worker's reply. Crops are always copied as RGBA.
  * WASM calls and buffer handling are unchanged.
  */
 var CimbarSink = function () {
@@ -154,7 +154,8 @@ var CimbarFrames = function () {
         const height = vf.displayHeight;
         // try to use the default format, but only if we can decode it...
         let vfparams = {};
-        if (!_supportedFormats.includes(vf.format)) {
+        // a cropped NV12/I420 copy does not decode (tested), so crops are always copied as RGBA
+        if (crop || !_supportedFormats.includes(vf.format)) {
           vfparams.format = "RGBA";
         }
         const size = vf.allocationSize(vfparams);

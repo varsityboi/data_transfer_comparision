@@ -1,5 +1,5 @@
 /**
- * Method B receiver page.
+ * Method B and C receiver page (/receive/b, /receive/c).
  *
  * 1. Camera on; read the setup QR with the ZXing worker (same worker as method A).
  *    The setup QR gives run code, cimbar mode, file and SHA-256. The cimbar mode is
@@ -12,6 +12,13 @@
  * Meter units for cimbar = decoded cimbar frames. A frame counts as "useful" if its bytes
  * were not seen before (a camera frame that catches the same screen frame again is a
  * duplicate). Units needed = compressed size / bytes per frame, known at the end.
+ *
+ * Method C: the setup QR also gives the grid (e.g. 1x2) and the parts (encode id + size).
+ * Each camera frame is cut into fixed regions (GridRegions), one per code, and every region
+ * goes to the workers on its own. Guide boxes on the preview show where each code should be.
+ * One sink takes all parts (upstream keeps up to 8 streams apart by encode id). Each part
+ * is decompressed as soon as it is complete; when all are in, they are joined in order and
+ * the SHA-256 check stops the clock. Meter units = decoded code frames, from all codes.
  */
 var CimbarRecvPage = (function () {
   const $ = (id) => document.getElementById(id);
@@ -44,6 +51,8 @@ var CimbarRecvPage = (function () {
   const diagSummary = $("diag-summary");
 
   const MAX_FRAME_DIM = 1600; // as method A, for the setup QR read
+  const METHOD = location.pathname.split("/").pop().toUpperCase() === "C" ? "C" : "B";
+  const guides = $("guides");
 
   let mainWasmReady = false;
   let workersReady = 0;
@@ -60,9 +69,13 @@ var CimbarRecvPage = (function () {
   let completedBlob = null;
   let seen = null; // hashes of decoded frames (duplicate check)
   let diag = null;
+  // method C
+  let regions = null; // camera regions, one per code (null = whole frame, method B)
+  let partBytes = null; // decompressed parts, in setup order
+  let partWire = null; // compressed size of each finished part
 
   function newDiag() {
-    return { decoded: 0, failedExtract: 0, noData: 0, errors: 0, ms: 0, frames: 0, maxBytes: 0 };
+    return { decoded: 0, failedExtract: 0, noData: 0, errors: 0, ms: 0, frames: 0, maxBytes: 0, perCode: [] };
   }
 
   function showSection(section) {
@@ -71,12 +84,16 @@ var CimbarRecvPage = (function () {
   }
 
   function resetState() {
-    meter = Meter.create({ method: "B" });
+    meter = Meter.create({ method: METHOD });
     setup = null;
     finishing = false;
     completedBlob = null;
     seen = new Set();
     diag = newDiag();
+    regions = null;
+    partBytes = null;
+    partWire = null;
+    GridRegions.clear(guides);
     diagLive.textContent = "";
     diagSummary.textContent = "";
     recvFilename.textContent = "—";
@@ -106,6 +123,9 @@ var CimbarRecvPage = (function () {
     meter.extra("Frame results", diag.decoded + " decoded · " + diag.failedExtract + " not found · " +
       diag.noData + " found, no data · " + diag.errors + " errors");
     meter.extra("Decode time", (diag.ms / n).toFixed(1) + " ms avg per frame (in worker)");
+    diag.perCode.forEach((c, i) => {
+      meter.extra("Code " + (i + 1), c.ok + " read / " + c.tried + " tried" + (c.tried ? " (" + Math.round((100 * c.ok) / c.tried) + "%)" : ""));
+    });
     meter.extra("Decoder", st.workers + " cimbar workers · " + (st.videoFrame ? "VideoFrame" : "ImageBitmap") +
       " · stalled " + st.stalled);
   }
@@ -161,8 +181,12 @@ var CimbarRecvPage = (function () {
   }
 
   function onSetup(s) {
-    if (s.method !== "B") {
-      recvStatusMsg.textContent = "This setup QR is for method " + s.method + ", not B. Open /receive/" + String(s.method).toLowerCase() + ".";
+    if (s.method !== METHOD) {
+      recvStatusMsg.textContent = "This setup QR is for method " + s.method + ", not " + METHOD + ". Open /receive/" + String(s.method).toLowerCase() + ".";
+      return;
+    }
+    if (METHOD === "C" && (!GridRegions.LAYOUTS[s.grid] || !Array.isArray(s.parts) || !s.parts.length)) {
+      recvStatusMsg.textContent = "This setup QR has no grid / parts.";
       return;
     }
     if (!mainWasmReady) {
@@ -186,6 +210,27 @@ var CimbarRecvPage = (function () {
     recvFilename.textContent = s.file + " · run " + s.run;
     recvStatusMsg.textContent = "Setup read ✓ Now press Start on the sender.";
     overlayText.textContent = "Setup read ✓ press Start on the sender";
+    if (METHOD === "C") {
+      meter.extra("Grid", s.grid + " · " + s.parts.length + " parts");
+      partBytes = new Array(s.parts.length).fill(null);
+      partWire = new Array(s.parts.length).fill(0);
+      diag.perCode = s.parts.map(() => ({ tried: 0, ok: 0, lastOk: 0 }));
+      recvStatusMsg.textContent += " Hold the phone so each code sits in its own box.";
+    }
+  }
+
+  // Method C: which part a finished file id is ("rand-256k.bin.2of2" -> index 1).
+  function partIndex(name) {
+    const m = /\.(\d+)of(\d+)$/.exec(name || "");
+    const i = m ? parseInt(m[1], 10) - 1 : -1;
+    return i >= 0 && i < setup.parts.length && parseInt(m[2], 10) === setup.parts.length ? i : -1;
+  }
+
+  // Method C: progress of the whole file = finished parts + progress of the open ones.
+  function gridProgress(report) {
+    const done = partBytes.filter(Boolean).length;
+    const open = Array.isArray(report) ? report.reduce((a, b) => a + b, 0) : 0;
+    return Math.min(1, (done + open) / setup.parts.length);
   }
 
   // ---- cimbar results ----
@@ -194,6 +239,8 @@ var CimbarRecvPage = (function () {
     if (finishing || !setup) return;
     diag.frames++;
     diag.ms += data.ms || 0;
+    const code = regions ? diag.perCode[data.tag] : null;
+    if (code) code.tried++;
     if (!data.buff) {
       if (data.failed_extract) diag.failedExtract++;
       else if (data.nodata) diag.noData++;
@@ -208,6 +255,10 @@ var CimbarRecvPage = (function () {
       return;
     }
     diag.decoded++;
+    if (code) {
+      code.ok++;
+      code.lastOk = performance.now();
+    }
     if (buff.length > diag.maxBytes) diag.maxBytes = buff.length;
     const h = frameHash(buff);
     const isNew = !seen.has(h);
@@ -215,9 +266,16 @@ var CimbarRecvPage = (function () {
     meter.frame({ units: 1, useful: isNew ? 1 : 0, bytes: buff.length });
 
     const r = CimbarSink.on_decode(buff); // every decoded frame goes to the sink, as upstream
-    if (Array.isArray(r.report) && r.report.length) meter.progress(Math.max.apply(null, r.report));
-    if (r.id > 0) finishTransfer(r.id);
-    else if (meter.state.t0) {
+    if (METHOD === "C") {
+      if (r.id > 0) finishPart(r.id);
+      meter.progress(gridProgress(r.report));
+      if (partBytes.every(Boolean)) finishGrid();
+    } else {
+      if (Array.isArray(r.report) && r.report.length) meter.progress(Math.max.apply(null, r.report));
+      if (r.id > 0) finishTransfer(r.id);
+    }
+    if (finishing) return;
+    if (meter.state.t0) {
       recvStatusMsg.textContent = "Receiving… any frames help.";
       overlayText.textContent = "Receiving…";
     }
@@ -235,20 +293,67 @@ var CimbarRecvPage = (function () {
       meter.updateSetup({ wireSize: wire, unitsNeeded: Math.ceil(wire / perFrame) });
       meter.extra("Bytes per full frame", perFrame + " (fountain chunks in one cimbar frame)");
       if (name) meter.extra("Name in stream", name);
-      const ok = await meter.finish(fileBytes); // clock stops here
+      await showResult(fileBytes);
+    } catch (err) {
+      errorMessage.textContent = "Failed to rebuild the file: " + (err.message || err);
+      showSection(statusError);
+    }
+  }
+
+  // SHA-256 check (stops the clock), stats, post the results. Same for B and C.
+  async function showResult(fileBytes) {
+    const ok = await meter.finish(fileBytes); // clock stops here
+    stopCamera();
+    completedBlob = new Blob([fileBytes], { type: "application/octet-stream" });
+    const r = meter.result();
+    completeFilename.textContent = setup.file + " (" + Meter.formatSize(fileBytes.length) + ")";
+    completeTime.textContent = r.seconds.toFixed(2) + " s";
+    completeSpeed.textContent = r.kbps.toFixed(2) + " KB/s";
+    completeSha.textContent = ok === true ? "PASS" : ok === false ? "FAIL" : "no known hash";
+    completeSha.className = "meta-value " + (ok === false ? "bad" : "highlight");
+    updateExtras();
+    renderPairs(diagSummary, meter.summary());
+    showSection(statusComplete);
+    await meter.report(); // post ours, fetch the sender's fps
+    renderPairs(diagSummary, meter.summary());
+  }
+
+  // Method C: one part is complete. Decompress it now (the WASM keeps only one at a time).
+  function finishPart(id) {
+    const name = CimbarSink.filename(id);
+    const i = partIndex(name);
+    if (i < 0 || partBytes[i]) return;
+    const bytes = CimbarSink.decompress(id);
+    if (bytes.length !== setup.parts[i].size) {
+      errorMessage.textContent = "Part " + name + " has " + bytes.length + " bytes, expected " + setup.parts[i].size + ".";
+      finishing = true;
       stopCamera();
-      completedBlob = new Blob([fileBytes], { type: "application/octet-stream" });
-      const r = meter.result();
-      completeFilename.textContent = setup.file + " (" + Meter.formatSize(fileBytes.length) + ")";
-      completeTime.textContent = r.seconds.toFixed(2) + " s";
-      completeSpeed.textContent = r.kbps.toFixed(2) + " KB/s";
-      completeSha.textContent = ok === true ? "PASS" : ok === false ? "FAIL" : "no known hash";
-      completeSha.className = "meta-value " + (ok === false ? "bad" : "highlight");
-      updateExtras();
-      renderPairs(diagSummary, meter.summary());
-      showSection(statusComplete);
-      await meter.report(); // post ours, fetch the sender's fps
-      renderPairs(diagSummary, meter.summary());
+      showSection(statusError);
+      return;
+    }
+    partWire[i] = CimbarSink.filesize(id);
+    partBytes[i] = bytes;
+    meter.extra("Part " + (i + 1), "done at " + ((performance.now() - meter.state.t0) / 1000).toFixed(2) + " s");
+  }
+
+  // Method C: all parts are in. Join them in order, then the same finish as method B.
+  async function finishGrid() {
+    if (finishing) return;
+    finishing = true;
+    try {
+      const fileBytes = new Uint8Array(partBytes.reduce((n, p) => n + p.length, 0));
+      let at = 0;
+      for (const p of partBytes) {
+        fileBytes.set(p, at);
+        at += p.length;
+      }
+      const perFrame = CimbarSink.bufsize();
+      meter.updateSetup({
+        wireSize: partWire.reduce((a, b) => a + b, 0),
+        unitsNeeded: partWire.reduce((n, w) => n + Math.ceil(w / perFrame), 0),
+      });
+      meter.extra("Bytes per full frame", perFrame + " per code (fountain chunks in one cimbar frame)");
+      await showResult(fileBytes);
     } catch (err) {
       errorMessage.textContent = "Failed to rebuild the file: " + (err.message || err);
       showSection(statusError);
@@ -289,12 +394,26 @@ var CimbarRecvPage = (function () {
     try {
       if (video.readyState === video.HAVE_ENOUGH_DATA) {
         if (!setup) readSetupQR();
+        else if (METHOD === "C") readGrid(now);
         else CimbarFrames.on_frame(now).catch(() => {});
       }
     } catch (e) {
       /* keep going */
     }
     schedule();
+  }
+
+  // Method C: each region of the camera frame goes to the workers on its own.
+  function readGrid(now) {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!regions || regions.w !== w || regions.h !== h) {
+      regions = GridRegions.make(setup.grid, w, h);
+      regions.w = w;
+      regions.h = h;
+    }
+    regions.forEach((r, i) => CimbarFrames.on_frame(now, r, i).catch(() => {}));
+    const t = performance.now();
+    GridRegions.draw(guides, video, regions, diag.perCode.map((c) => t - c.lastOk < 1000));
   }
 
   function schedule() {
@@ -361,6 +480,7 @@ var CimbarRecvPage = (function () {
       stream = null;
     }
     clearInterval(liveTimer);
+    GridRegions.clear(guides);
     video.srcObject = null;
     placeholder.classList.remove("hidden");
     overlay.classList.add("hidden");

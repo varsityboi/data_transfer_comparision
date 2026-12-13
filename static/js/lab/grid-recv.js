@@ -9,7 +9,7 @@
  */
 const LabGridRecv = (() => {
   const MODES = { B: 68, Bm: 67, Bu: 66 };
-  const LAYOUTS = { "1x1": [1, 1], "1x2": [2, 1], "2x2": [2, 2] }; // [cols, rows] (1x2: along the long side)
+  const LAYOUTS = GridRegions.LAYOUTS;
 
   const q = new URLSearchParams(location.search);
   const cfg = {
@@ -34,36 +34,9 @@ const LabGridRecv = (() => {
     };
   }
 
-  // Fixed regions in camera pixels. Even numbers, as NV12 frames need.
-  function makeRegions(w, h) {
-    let [cols, rows] = LAYOUTS[cfg.layout];
-    if (cfg.layout === "1x2" && h > w) [cols, rows] = [1, 2]; // phone held upright: split top / bottom
-    const even = (v) => v - (v % 2);
-    const out = [];
-    for (let r = 0; r < rows; r++)
-      for (let c = 0; c < cols; c++) {
-        const x = even(Math.round((c * w) / cols)), y = even(Math.round((r * h) / rows));
-        out.push({ x, y, width: even(Math.round(((c + 1) * w) / cols)) - x, height: even(Math.round(((r + 1) * h) / rows)) - y });
-      }
-    return out;
-  }
-
   function drawGuides() {
-    const w = video.videoWidth, h = video.videoHeight;
-    if (!w) return;
-    if (guides.width !== w) { guides.width = w; guides.height = h; }
-    const g = guides.getContext("2d");
-    g.clearRect(0, 0, w, h);
     const now = performance.now();
-    regions.forEach((r, i) => {
-      const live = st && now - st.per[i].lastOk < 1000;
-      g.lineWidth = Math.max(4, w / 200);
-      g.strokeStyle = live ? "rgba(34,197,94,0.95)" : "rgba(255,255,255,0.8)";
-      g.strokeRect(r.x + g.lineWidth / 2, r.y + g.lineWidth / 2, r.width - g.lineWidth, r.height - g.lineWidth);
-      g.fillStyle = g.strokeStyle;
-      g.font = Math.round(w / 30) + "px sans-serif";
-      g.fillText("code " + (i + 1), r.x + w / 60, r.y + w / 20);
-    });
+    GridRegions.draw(guides, video, regions, st ? st.per.map((p) => now - p.lastOk < 1000) : null);
   }
 
   function fnv(b) {
@@ -159,7 +132,7 @@ const LabGridRecv = (() => {
     if (!stream) return;
     if (video.readyState >= video.HAVE_CURRENT_DATA && workersReady) {
       if (!regions.length || regions.cameraW !== video.videoWidth || regions.cameraH !== video.videoHeight) {
-        regions = makeRegions(video.videoWidth, video.videoHeight);
+        regions = GridRegions.make(cfg.layout, video.videoWidth, video.videoHeight);
         regions.cameraW = video.videoWidth; regions.cameraH = video.videoHeight;
         st = newStats();
       }

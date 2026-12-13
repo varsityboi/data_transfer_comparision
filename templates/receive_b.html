@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Receive B — {{ method_name }}{% endblock %}
+{% block title %}Receive {{ method|upper }} — {{ method_name }}{% endblock %}
 {% block content %}
 <div class="receive-layout">
   <div class="camera-panel">
     <div class="camera-wrapper">
       <video id="camera" autoplay playsinline muted></video>
+      <canvas id="guides" class="camera-guides"></canvas>
       <div id="camera-overlay" class="camera-overlay hidden">
         <p id="overlay-text">Aim at the setup QR</p>
       </div>
@@ -28,7 +29,7 @@
 
   <div class="receive-status">
     <div class="status-card">
-      <h3>Method B: {{ method_name }}</h3>
+      <h3>Method {{ method|upper }}: {{ method_name }}</h3>
       <div id="status-idle" class="status-section">
         <p class="status-message">
           1. On the laptop, press <strong>Prepare</strong> (it shows a setup QR).<br>
@@ -98,6 +99,7 @@
 <script src="{{ url_for('static', filename='js/meter.js') }}"></script>
 <script src="{{ url_for('static', filename='js/setupqr.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cimbar/cimbar-recv.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cimbar/grid-regions.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cimbar/cimbar-recv-page.js') }}"></script>
 <script>
   // Main-thread libcimbar WASM (fountain decode + decompress), as upstream recv.html.
