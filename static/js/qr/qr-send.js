@@ -7,6 +7,10 @@
  * The next frame is built into a hidden "back" canvas right after the current one is
  * shown, so a tick only has to copy it. If it is not ready when due, the tick is
  * counted as late and the old frame stays up.
+ *
+ * Layout = the old project's sender (encoder.py render_frame + .qr-frame img CSS):
+ * the frame is CELL_BORDER + g x CELL_PX + gaps of CELL_GAP px, each QR with its 4-module
+ * quiet zone stretched (nearest neighbour) to CELL_PX; shown at min(92vmin, 900px).
  */
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -30,12 +34,16 @@
 
   const back = document.createElement("canvas"); // next frame is built here
   const backCtx = back.getContext("2d");
-  const modCanvas = document.createElement("canvas"); // one QR, 1 px per module
+  const modCanvas = document.createElement("canvas"); // one QR + quiet zone, 1 px per module
   const modCtx = modCanvas.getContext("2d");
 
   const SYMBOL_MASK = QRProtocol.frameMask(QRProtocol.TYPE_SYMBOL);
   const MANIFEST_MASK = QRProtocol.frameMask(QRProtocol.TYPE_MANIFEST);
   const QUIET = 4; // quiet-zone modules around each QR
+  // From the old encoder.py: pixels per QR cell, gap between cells, outer border.
+  const CELL_PX = 520;
+  const CELL_GAP = 14;
+  const CELL_BORDER = 36;
 
   let t = null; // prepared transfer
   let meter = null;
@@ -65,60 +73,65 @@
 
   // ---- Drawing ----
 
+  // Same size as the old sender's PNG frame; the browser scales it to min(92vmin, 900px).
   function sizeCanvas() {
-    const bar = document.querySelector(".send-bar");
-    const cssSide = Math.max(100, Math.min(window.innerWidth, window.innerHeight - bar.offsetHeight) - 8);
-    const dpr = window.devicePixelRatio || 1;
-    const px = Math.floor(cssSide * dpr);
-    canvas.style.width = cssSide + "px";
-    canvas.style.height = cssSide + "px";
+    const g = t.gridDim;
+    const px = CELL_BORDER * 2 + g * CELL_PX + (g - 1) * CELL_GAP;
     canvas.width = canvas.height = px;
     back.width = back.height = px;
+    canvas.style.width = canvas.style.height = "min(92vmin, 900px)";
   }
 
-  // Draw a g x g grid of QR codes (list of { size, dark }) on a square 2d context.
-  function drawGrid(c, side, mods, g) {
+  // One QR with its quiet zone, stretched to size px at (x, y), like the old PIL NEAREST resize.
+  function drawQR(c, m, x, y, size) {
+    putModules(m);
+    const total = m.size + 2 * QUIET;
+    c.drawImage(modCanvas, 0, 0, total, total, x, y, size, size);
+  }
+
+  // Draw a g x g grid of QR codes (list of { size, dark }), as the old render_frame.
+  function drawGrid(c, mods, g) {
+    const side = c.canvas.width;
     c.fillStyle = "#fff";
     c.fillRect(0, 0, side, side);
     c.imageSmoothingEnabled = false;
-    const border = Math.round(side * 0.02);
-    const gap = g > 1 ? Math.round(side * 0.012) : 0;
-    const cell = Math.floor((side - 2 * border - (g - 1) * gap) / g);
     for (let i = 0; i < mods.length; i++) {
-      const m = mods[i];
-      const total = m.size + 2 * QUIET;
-      const scale = Math.max(1, Math.floor(cell / total)); // whole pixels per module
       const row = Math.floor(i / g);
       const col = i % g;
-      const x = border + col * (cell + gap) + Math.floor((cell - total * scale) / 2) + QUIET * scale;
-      const y = border + row * (cell + gap) + Math.floor((cell - total * scale) / 2) + QUIET * scale;
-      putModules(m);
-      c.drawImage(modCanvas, 0, 0, m.size, m.size, x, y, m.size * scale, m.size * scale);
+      drawQR(c, mods[i], CELL_BORDER + col * (CELL_PX + CELL_GAP), CELL_BORDER + row * (CELL_PX + CELL_GAP), CELL_PX);
     }
   }
 
+  // QR modules plus a white quiet zone, 1 px per module.
   function putModules(m) {
-    if (modCanvas.width !== m.size) modCanvas.width = modCanvas.height = m.size;
-    const img = modCtx.createImageData(m.size, m.size);
+    const total = m.size + 2 * QUIET;
+    if (modCanvas.width !== total) modCanvas.width = modCanvas.height = total;
+    const img = modCtx.createImageData(total, total);
+    img.data.fill(255);
     const d = img.data;
     for (let i = 0; i < m.dark.length; i++) {
-      const v = m.dark[i] ? 0 : 255;
-      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
-      d[i * 4 + 3] = 255;
+      if (!m.dark[i]) continue;
+      const p = ((Math.floor(i / m.size) + QUIET) * total + (i % m.size) + QUIET) * 4;
+      d[p] = d[p + 1] = d[p + 2] = 0;
     }
     modCtx.putImageData(img, 0, 0);
   }
 
+  // The setup (manifest) QR fills the frame inside the border, as the old _full_manifest_png.
   function drawSetup() {
     const mod = QREncode.qrModules(QREncode.manifestFrame(t), MANIFEST_MASK);
-    drawGrid(ctx, canvas.width, [mod], 1);
+    const side = canvas.width;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, side, side);
+    ctx.imageSmoothingEnabled = false;
+    drawQR(ctx, mod, CELL_BORDER, CELL_BORDER, side - 2 * CELL_BORDER);
   }
 
   function buildFrame(c, n) {
     const mods = QREncode.frameSeeds(t, n).map((seed) =>
       QREncode.qrModules(QREncode.symbolFrame(t, seed), SYMBOL_MASK)
     );
-    drawGrid(c, back.width, mods, t.gridDim);
+    drawGrid(c, mods, t.gridDim);
   }
 
   function buildNext() {
@@ -262,13 +275,5 @@
     else document.documentElement.requestFullscreen().catch(() => {});
   });
 
-  // Keep the picture sharp after fullscreen / window changes.
-  window.addEventListener("resize", () => {
-    if (!t || stage.classList.contains("hidden")) return;
-    sizeCanvas();
-    if (!started) drawSetup();
-    else buildFrame(ctx, Math.max(1, frameNo - 1));
-    nextReady = false;
-    buildNext();
-  });
+  // No resize handler: the canvas has a fixed size and CSS scales it, as the old <img>.
 })();

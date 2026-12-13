@@ -13,6 +13,9 @@
  *        node tests\e2e.js a rand-64k.bin 15 3
  *        node tests\e2e.js b rand-256k.bin 15
  *        node tests\e2e.js c rand-256k.bin 15     (method C: 2 codes, 1x2)
+ *        node tests\e2e.js c rand-256k.bin 15 --portrait --split=auto
+ *          --portrait: method C only, every camera frame turned 90° (1080x1920, codes top / bottom)
+ *          --split=auto|lr|tb: method C receiver split (default auto); the test checks the split in use
  * Old-receiver check for method A (protocol v3): run the OLD project's app on port 5001, then
  *        $env:RECEIVER_URL = "http://127.0.0.1:5001/receive"; node tests\e2e.js a
  * Note: a fake camera plays frames back cleanly, so this checks the code path, not real speed.
@@ -23,10 +26,19 @@ const path = require("path");
 const { sleep, launch, waitFor, fetchArray, dataUrlsToMjpeg, fakeCameraArgs } = require("./chrome");
 
 const BASE = "http://127.0.0.1:5000";
-const METHOD = (process.argv[2] || "a").toLowerCase();
-const FILE = process.argv[3] || "rand-64k.bin";
-const FPS = process.argv[4] || "15";
-const GRID = process.argv[5] || "3";
+const ARGS = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const FLAGS = process.argv.slice(2).filter((a) => a.startsWith("--"));
+const METHOD = (ARGS[0] || "a").toLowerCase();
+const FILE = ARGS[1] || "rand-64k.bin";
+const FPS = ARGS[2] || "15";
+const GRID = ARGS[3] || "3";
+const PORTRAIT = FLAGS.includes("--portrait");
+const SPLIT = (FLAGS.find((f) => f.startsWith("--split=")) || "--split=auto").slice(8);
+// Method C: turn a 1920x1080 frame canvas t into a 1080x1920 one (code 1 ends up on top).
+const TURN = PORTRAIT
+  ? `(() => { const r = document.createElement("canvas"); r.width = 1080; r.height = 1920;
+       const g = r.getContext("2d"); g.translate(1080, 0); g.rotate(Math.PI / 2); g.drawImage(t, 0, 0); return r; })()`
+  : `t`;
 // ?test=1 marks the saved results as a test run (hidden on the compare page).
 const RECEIVER_URL = process.env.RECEIVER_URL || BASE + "/receive/" + METHOD + "?test=1";
 const OLD_RECEIVER = !!process.env.RECEIVER_URL;
@@ -38,13 +50,27 @@ const SENDERS = {
   a: {
     ready: `true`,
     settings: `document.getElementById("grid-select").value = ${JSON.stringify(GRID)};`,
-    // the setup QR is drawn on the same canvas as the data frames
-    setupFrame: `document.getElementById("send-canvas").toDataURL("image/jpeg", 0.92)`,
+    // The setup QR is drawn on the same canvas as the data frames. Every fake-camera frame is a
+    // 1920x1080 "laptop screen" with the canvas at 900x900, as /send/a shows it in fullscreen
+    // (min(92vmin, 900px)); a bigger frame would be cropped by the fake camera.
+    setupFrame: `(() => {
+      const cv = document.getElementById("send-canvas");
+      const t = document.createElement("canvas"); t.width = 1920; t.height = 1080;
+      const q = t.getContext("2d"); q.fillStyle = "#fff"; q.fillRect(0, 0, 1920, 1080);
+      q.drawImage(cv, 510, 90, 900, 900);
+      return t.toDataURL("image/jpeg", 0.92); })()`,
     hookFrames: `
       const cv = document.getElementById("send-canvas");
       const c = cv.getContext("2d");
       const orig = c.drawImage;
-      c.drawImage = function (...a) { orig.apply(this, a); window.__frames.push(cv.toDataURL("image/jpeg", 0.92)); };`,
+      const t = document.createElement("canvas"); t.width = 1920; t.height = 1080;
+      const q = t.getContext("2d");
+      c.drawImage = function (...a) {
+        orig.apply(this, a);
+        q.fillStyle = "#fff"; q.fillRect(0, 0, 1920, 1080);
+        q.drawImage(cv, 510, 90, 900, 900);
+        window.__frames.push(t.toDataURL("image/jpeg", 0.92));
+      };`,
     framesWanted: async (cdp) => {
       const live = await cdp.evaluate(`document.getElementById("send-live").textContent`);
       const m = /(\d+) blocks/.exec(live);
@@ -81,7 +107,7 @@ const SENDERS = {
       const t = document.createElement("canvas"); t.width = 1920; t.height = 1080;
       const c = t.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, 1920, 1080);
       c.drawImage(sc, (1920 - 1000) / 2, 40, 1000, 1000);
-      return t.toDataURL("image/jpeg", 0.92); })()`,
+      return ${TURN}.toDataURL("image/jpeg", 0.92); })()`,
     // The page paints both codes (2 drawImage calls) per frame: copy after the 2nd, shrunk to fit
     // the screen as fullscreen would show it.
     hookFrames: `
@@ -95,7 +121,7 @@ const SENDERS = {
         const s = Math.min(1912 / cv.width, 1072 / cv.height), w = cv.width * s, h = cv.height * s;
         q.fillStyle = "#fff"; q.fillRect(0, 0, 1920, 1080);
         q.drawImage(cv, (1920 - w) / 2, (1080 - h) / 2, w, h);
-        window.__frames.push(t.toDataURL("image/jpeg", 0.92));
+        window.__frames.push(${TURN}.toDataURL("image/jpeg", 0.92));
       };`,
     framesWanted: async () => Math.ceil((FILE_SIZES[FILE] / 2 / 7500) * 2) + 10, // each code carries half
   },
@@ -104,7 +130,9 @@ const SENDERS = {
 (async () => {
   const S = SENDERS[METHOD];
   if (!S) throw new Error("Unknown method " + METHOD + " (have: " + Object.keys(SENDERS).join(", ") + ")");
-  console.log("Method " + METHOD.toUpperCase() + " sender: " + FILE + ", " + FPS + " fps" + (METHOD === "a" ? ", grid " + GRID : ""));
+  if (PORTRAIT && METHOD !== "c") throw new Error("--portrait is for method C only");
+  console.log("Method " + METHOD.toUpperCase() + " sender: " + FILE + ", " + FPS + " fps" + (METHOD === "a" ? ", grid " + GRID : "") +
+    (METHOD === "c" ? ", camera " + (PORTRAIT ? "portrait 1080x1920" : "landscape 1920x1080") + ", split " + SPLIT : ""));
   const snd = await launch(9333, TMP);
   let rcv = null;
   try {
@@ -141,6 +169,7 @@ const SENDERS = {
     rcv = await launch(9334, TMP, fakeCameraArgs(mjpeg));
     await rcv.cdp.goto(RECEIVER_URL);
     await sleep(1500); // let the WASM / workers load
+    if (METHOD === "c") await rcv.cdp.evaluate(`document.getElementById("split-select").value = ${JSON.stringify(SPLIT)}`);
     await rcv.cdp.evaluate(`document.getElementById("start-btn").click()`);
     await waitFor(
       rcv.cdp,
@@ -167,7 +196,15 @@ const SENDERS = {
       return;
     }
     const both = await (await fetch(BASE + "/api/results/" + run)).json();
-    const ok = out.sha === "PASS" && both.receiver && both.receiver.sha_ok === true && both.sender;
+    let ok = out.sha === "PASS" && both.receiver && both.receiver.sha_ok === true && both.sender;
+    if (METHOD === "c") {
+      // the split in use must match how the codes sit in the camera frame
+      const want = PORTRAIT ? "top / bottom" : "left / right";
+      const got = (both.receiver.extras || {}).Split || "";
+      const splitOk = got.startsWith(want);
+      console.log("  split check: want " + want + ", got " + (got || "none") + (splitOk ? " ✓" : " ✗"));
+      ok = ok && splitOk;
+    }
     console.log(ok ? "\nE2E PASS (SHA-256 OK, sender + receiver results joined under run " + run + ")" : "\nE2E FAIL");
     process.exitCode = ok ? 0 : 1;
   } finally {
