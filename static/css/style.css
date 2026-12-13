@@ -981,3 +981,39 @@ body.stage-on .container {
   align-items: center;
   margin-right: 0.5rem;
 }
+
+/* Compare page tables */
+.table-wrap {
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.data-table th,
+.data-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.data-table th {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.data-table .num {
+  text-align: right;
+}
+
+.data-table td.num {
+  font-family: var(--mono);
+}
+
+.data-table a {
+  color: var(--accent-light);
+}

@@ -1,7 +1,7 @@
 # Screen → camera transfer speed comparison
 
 A website that sends the same file from a laptop screen to a phone camera in 4 ways,
-and measures the speed of each the same way. See [PLAN.md](PLAN.md) for the plan and decisions.
+and measures the speed of each the same way.
 
 | Method | Status |
 |---|---|

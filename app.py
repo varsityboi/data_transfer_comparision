@@ -12,6 +12,7 @@ import mimetypes
 import os
 import re
 
+import compare
 import db  # also loads .env, so WRITE_KEY below can come from there
 from flask import Flask, abort, jsonify, render_template, request
 from jinja2 import TemplateNotFound
@@ -65,6 +66,16 @@ def send(method):
 @app.route("/receive/<method>")
 def receive(method):
     return _method_page("receive", method)
+
+
+@app.route("/compare")
+def compare_page():
+    """Median numbers per method and file, plus the latest runs. ?test=1 includes the test runs."""
+    include_test = request.args.get("test") == "1"
+    runs = db.list_runs(include_test=include_test)
+    recent = [dict(r, status=compare.status(r)) for r in runs[:50]]
+    return render_template("compare.html", rows=compare.summarise(runs), recent=recent,
+                           include_test=include_test, using_neon=db.using_neon())
 
 
 @app.route("/lab/<name>")

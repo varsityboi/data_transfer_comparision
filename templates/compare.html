@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Compare · Transfer speed comparison{% endblock %}
+{% block content %}
+<section class="page-header">
+  <h1>Compare</h1>
+  <p>
+    Median of complete runs only (sender and receiver both posted, SHA-256 passed).
+    {% if include_test %}<strong>Fake-camera test runs are included.</strong>{% else %}Test runs are hidden.{% endif %}
+    Results are kept in {{ "Neon" if using_neon else "memory (lost on restart)" }}.
+  </p>
+</section>
+
+<div class="status-card">
+  <h3>Per method and file</h3>
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Method</th><th>File</th><th class="num">Runs</th>
+          <th class="num">KB/s</th><th class="num">Wire KB/s</th><th class="num">Seconds</th>
+          <th class="num">Fps shown</th><th class="num">Frames read / s</th>
+          <th class="num">Bytes / frame</th><th class="num">Overhead</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>{{ r.method }}</td>
+          <td>{{ r.file }}</td>
+          <td class="num">{{ r.runs }}</td>
+          <td class="num"><strong>{{ r.kbps if r.kbps is not none else "—" }}</strong></td>
+          <td class="num">{{ r.wire_kbps if r.wire_kbps is not none else "—" }}</td>
+          <td class="num">{{ r.seconds if r.seconds is not none else "—" }}</td>
+          <td class="num">{{ r.fps_shown if r.fps_shown is not none else "—" }}</td>
+          <td class="num">{{ r.frames_read_ps if r.frames_read_ps is not none else "—" }}</td>
+          <td class="num">{{ r.bytes_per_frame if r.bytes_per_frame is not none else "—" }}</td>
+          <td class="num">{{ "%.2f×"|format(r.overhead) if r.overhead is not none else "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No complete runs yet.</p>
+  {% endif %}
+</div>
+
+<div class="status-card" style="margin-top: 1.5rem">
+  <h3>Recent runs</h3>
+  {% if recent %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Run</th><th>When (UTC)</th><th>Method</th><th>File</th><th class="num">KB/s</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for r in recent %}
+        <tr>
+          <td><a href="{{ url_for('get_result', run=r.run) }}">{{ r.run }}</a></td>
+          <td>{{ r.created_at[:16].replace("T", " ") }}</td>
+          <td>{{ r.method or "—" }}</td>
+          <td>{{ r.file or "—" }}</td>
+          <td class="num">{{ r.kbps if r.kbps is not none else "—" }}</td>
+          <td>{{ r.status }}{% if r.test %} · test{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No runs saved yet.</p>
+  {% endif %}
+</div>
+{% endblock %}
