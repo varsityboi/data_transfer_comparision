@@ -621,7 +621,9 @@ body {
   transform: translateX(-50%);
 }
 
-@media (min-width: 800px) {
+/* Two columns only on screens tall enough for them; a phone held sideways gets one column,
+   so the camera preview can use the full width. */
+@media (min-width: 800px) and (min-height: 600px) {
   .receive-layout {
     grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr);
     align-items: start;
@@ -637,12 +639,11 @@ body {
 
 .camera-wrapper {
   position: relative;
-  /* Default until the real camera aspect ratio is known (set from JS on
-     loadedmetadata) so the preview exactly matches the captured frame. */
+  /* Width and height are set by preview.js: full width, as tall as the camera picture needs,
+     capped by the space left on screen. 4:3 until then. */
   aspect-ratio: 4 / 3;
   background: #000;
   overflow: hidden;
-  max-height: 88vh;
 }
 
 #camera {
@@ -966,12 +967,74 @@ body.stage-on .container {
   margin-top: 4px;
 }
 
+/* Placed over the visible camera picture by preview.js (left / top / width / height). */
 .camera-guides {
   position: absolute;
-  inset: 0;
+  left: 0;
+  top: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+/* Short screens (a phone held sideways): small header and page padding, so the receiver's
+   camera preview gets most of the height. */
+@media (max-height: 500px) {
+  .nav {
+    padding: 0.35rem 1rem;
+  }
+
+  .container {
+    padding-top: 0.5rem;
+  }
+
+  .camera-controls {
+    padding: 0.5rem;
+  }
+}
+
+/* Receiver "Fullscreen" (preview.js): no header, the preview fills the screen, buttons on top. */
+body.recv-full {
+  background: #000;
+  overflow: hidden;
+}
+
+body.recv-full .nav,
+body.recv-full .bg-gradient {
+  display: none;
+}
+
+body.recv-full .receive-layout {
+  /* a transform would trap the fixed preview inside the layout box; without it the 50% margin
+     would push the page off the right edge and make the phone zoom out */
+  transform: none;
+  margin-left: 0;
+  width: auto;
+}
+
+body.recv-full .camera-wrapper {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  aspect-ratio: auto !important; /* the pages set the camera's aspect ratio inline */
+  z-index: 50;
+}
+
+body.recv-full .camera-controls {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 51;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 0.5rem;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+body.recv-full .camera-overlay p {
+  margin-bottom: 4.5rem; /* above the buttons */
 }
 
 .lab-form {

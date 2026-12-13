@@ -29,6 +29,9 @@
   <main class="container">
     {% block content %}{% endblock %}
   </main>
+  {% if request.endpoint == 'receive' %}
+  <script src="{{ url_for('static', filename='js/preview.js') }}"></script>
+  {% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>
