@@ -6,8 +6,8 @@ and measures the speed of each the same way. See [PLAN.md](PLAN.md) for the plan
 | Method | Status |
 |---|---|
 | A. QR grid + fountain code (protocol v3) | ✅ step 2 |
-| B. normal cimbar | step 3 |
-| C. cimbar grid (2 or 4 codes) | step 4 |
+| B. normal cimbar | ✅ step 3 |
+| C. cimbar grid: 2 codes side by side (1x2) | ✅ step 4 (2x2 waits for the phone test) |
 | D. cimbar with more colours / shapes | step 5 |
 
 All frames are drawn and read in the browser. Flask only serves pages and keeps results.
@@ -46,6 +46,24 @@ the tunnel is running, because the tunnel makes the site public.
 4. Phone: when the file is rebuilt and the SHA-256 check passes, the clock stops and the stats appear.
    Both sides post their numbers under the run code, so the phone also shows the fps the laptop really showed.
 
+## Method C (cimbar grid)
+
+- **Sender** (`/send/c`): the file is cut into 2 halves, one per code. Each code has its own Web Worker with
+  its own copy of the libcimbar WASM and its own encode id (110, 111), so the receiver can tell the parts
+  apart. Both codes are painted in the same screen refresh and count as **one** frame shown.
+  Settings: cimbar mode (B, Bm, Bu) and "fit the window" or "sharp" (1 code pixel = 1 screen pixel).
+- **Setup QR**: as in method B, plus the layout and the parts (encode id + size of each).
+- **Receiver** (`/receive/c`): every camera frame is cut into fixed halves (left/right, or top/bottom if the
+  phone is upright). Guide boxes on the preview show where each code should sit; a box turns green while
+  its code is being read. Each part is unpacked as soon as it is complete; when all are in, they are joined
+  and the SHA-256 check stops the clock.
+- Crops are passed to the decoder as RGBA: a cropped NV12 camera frame does not decode.
+- A laptop screen of 1920 px cannot show two mode-B codes (2 x 1040 px) at full size, so "fit" shrinks them
+  to about 90%. Two Bu codes fit sharp, but carry less per frame (6,480 bytes) than one B code (7,500).
+- **Feasibility test** (lab pages, not part of the comparison): `/lab/grid-send` and `/lab/grid-recv` show and
+  read 1, 2 or 4 codes of one stream, with per-code read rates. `node tests\lab_grid.js` runs them with a
+  fake camera. The phone run decides whether 2x2 works at 1080p.
+
 ## Checks
 
 ```powershell
@@ -76,9 +94,11 @@ D:\qr_sharing\qr_data_transfer\.venv\Scripts\python.exe -B tools\make_vectors.py
     (where it came from and its SHA-256 are in `SOURCE.md` there).
   - **Modified** copies of libcimbar web code. Each keeps the MPL header and lists what we changed:
     - `static/js/cimbar/cimbar-send.js` (from `web/send.js`)
+    - `static/js/cimbar/cimbar-send-worker.js` (from `web/send-worker.js`, method C)
     - `static/js/cimbar/cimbar-recv.js` (from `web/recv.js` and `web/zstd.js`)
     - `static/js/cimbar/cimbar-recv-worker.js` (from `web/recv-worker.js`)
   - These files stay under MPL-2.0 and open source. Any libcimbar C++ we change later
     (method D) will be too.
-  - `cimbar-send-page.js` and `cimbar-recv-page.js` are our own code that calls them.
+  - `cimbar-send-page.js`, `cimbar-grid-send-page.js`, `cimbar-recv-page.js` and `grid-regions.js`
+    are our own code that calls them.
 - Decimen (AGPL) was used for ideas only. None of its code is in this repo.
