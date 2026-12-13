@@ -1017,3 +1017,52 @@ body.stage-on .container {
 .data-table a {
   color: var(--accent-light);
 }
+
+/* Compare page bar chart. Method colours: one fixed colour per method (checked for colour-blind safety
+   on this dark card); text stays in the normal text colours. */
+.series-A { fill: #338ced; background: #338ced; }
+.series-B { fill: #e76624; background: #e76624; }
+.series-C { fill: #00a888; background: #00a888; }
+.series-D { fill: #d28e05; background: #d28e05; }
+
+.chart-legend {
+  display: flex;
+  gap: 1.25rem;
+  margin-bottom: 0.75rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.chart-legend .swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 0.4rem;
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+
+.bar-chart {
+  min-width: 560px;
+}
+
+.bar-chart .grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.bar-chart .axis {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  opacity: 0.5;
+}
+
+.bar-chart .tick {
+  fill: var(--text-muted);
+  font-size: 12px;
+  font-family: var(--mono);
+}
+
+.bar-chart .bar:hover {
+  opacity: 0.8;
+}

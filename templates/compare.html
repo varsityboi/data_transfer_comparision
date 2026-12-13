@@ -10,6 +10,31 @@
   </p>
 </section>
 
+{% if chart %}
+<div class="status-card" style="margin-bottom: 1.5rem">
+  <h3>Median speed (KB/s)</h3>
+  <div class="chart-legend">
+    {% for m in chart.methods %}<span><i class="swatch series-{{ m }}"></i>Method {{ m }}</span>{% endfor %}
+  </div>
+  <div class="table-wrap">
+    <svg class="bar-chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" width="100%" role="img"
+         aria-label="Median KB/s per method and file. The same numbers are in the table below.">
+      {% for t in chart.ticks %}
+      <line class="grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ t.y }}" y2="{{ t.y }}"></line>
+      <text class="tick" x="{{ chart.left - 8 }}" y="{{ t.y }}" text-anchor="end" dominant-baseline="middle">{{ t.label }}</text>
+      {% endfor %}
+      {% for b in chart.bars %}
+      <path class="bar series-{{ b.method }}" d="{{ b.path }}"><title>{{ b.tip }}</title></path>
+      {% endfor %}
+      <line class="axis" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ chart.baseline }}" y2="{{ chart.baseline }}"></line>
+      {% for l in chart.labels %}
+      <text class="tick" x="{{ l.x }}" y="{{ chart.baseline + 22 }}" text-anchor="middle">{{ l.text }}</text>
+      {% endfor %}
+    </svg>
+  </div>
+</div>
+{% endif %}
+
 <div class="status-card">
   <h3>Per method and file</h3>
   {% if rows %}

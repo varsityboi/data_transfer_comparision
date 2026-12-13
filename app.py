@@ -74,7 +74,8 @@ def compare_page():
     include_test = request.args.get("test") == "1"
     runs = db.list_runs(include_test=include_test)
     recent = [dict(r, status=compare.status(r)) for r in runs[:50]]
-    return render_template("compare.html", rows=compare.summarise(runs), recent=recent,
+    rows = compare.summarise(runs)
+    return render_template("compare.html", rows=rows, chart=compare.chart(rows), recent=recent,
                            include_test=include_test, using_neon=db.using_neon())
 
 
