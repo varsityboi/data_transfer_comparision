@@ -12,6 +12,7 @@
  * Run:   node tests\e2e.js <method> [file] [fps] [grid]
  *        node tests\e2e.js a rand-64k.bin 15 3
  *        node tests\e2e.js b rand-256k.bin 15
+ *        node tests\e2e.js c rand-256k.bin 15     (method C: 2 codes, 1x2)
  * Old-receiver check for method A (protocol v3): run the OLD project's app on port 5001, then
  *        $env:RECEIVER_URL = "http://127.0.0.1:5001/receive"; node tests\e2e.js a
  * Note: a fake camera plays frames back cleanly, so this checks the code path, not real speed.
@@ -68,6 +69,34 @@ const SENDERS = {
       const orig = CimbarSend.render;
       CimbarSend.render = function () { const r = orig(); window.__frames.push(cv.toDataURL("image/jpeg", 0.92)); return r; };`,
     framesWanted: async () => Math.ceil((FILE_SIZES[FILE] / 7500) * 2) + 10,
+  },
+  c: {
+    ready: `!document.getElementById("prepare-btn").disabled`, // WASM loaded in every worker
+    settings: ``,
+    // Every fake-camera frame is a 1920x1080 "laptop screen". (The 2112 px wide grid as it is would be
+    // squeezed by the fake camera, which stops at 1920 px.) Setup QR in the middle, 1000 px.
+    setupFrame: `(() => {
+      const sc = document.getElementById("setup-canvas");
+      const t = document.createElement("canvas"); t.width = 1920; t.height = 1080;
+      const c = t.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, 1920, 1080);
+      c.drawImage(sc, (1920 - 1000) / 2, 40, 1000, 1000);
+      return t.toDataURL("image/jpeg", 0.92); })()`,
+    // The page paints both codes (2 drawImage calls) per frame: copy after the 2nd, shrunk to fit
+    // the screen as fullscreen would show it.
+    hookFrames: `
+      const cv = document.getElementById("grid-canvas"), c = cv.getContext("2d"), orig = c.drawImage;
+      const t = document.createElement("canvas"); t.width = 1920; t.height = 1080;
+      const q = t.getContext("2d");
+      let n = 0;
+      c.drawImage = function (...a) {
+        orig.apply(this, a);
+        if (++n % 2) return;
+        const s = Math.min(1912 / cv.width, 1072 / cv.height), w = cv.width * s, h = cv.height * s;
+        q.fillStyle = "#fff"; q.fillRect(0, 0, 1920, 1080);
+        q.drawImage(cv, (1920 - w) / 2, (1080 - h) / 2, w, h);
+        window.__frames.push(t.toDataURL("image/jpeg", 0.92));
+      };`,
+    framesWanted: async () => Math.ceil((FILE_SIZES[FILE] / 2 / 7500) * 2) + 10, // each code carries half
   },
 };
 
