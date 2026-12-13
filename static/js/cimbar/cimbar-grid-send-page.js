@@ -15,7 +15,6 @@
   const MODES = { B: 68, Bm: 67, Bu: 66 }; // upstream mode values
   const LAYOUT = { name: "1x2", cols: 2, rows: 1 };
   const CODES = LAYOUT.cols * LAYOUT.rows;
-  const GAP = 32; // white px between codes
   const FIRST_ENCODE_ID = 110; // the id a fresh upstream sender uses; the receiver needs id % 8 to differ
 
   const fileSelect = $("file-select");
@@ -35,6 +34,7 @@
   let workers = [];
   let job = 0; // goes up on every Prepare, so late replies from an older one are ignored
   let codeW = 0, codeH = 0;
+  let gap = 0; // white px between codes (gap setting x code width)
   let frames = []; // one ready bitmap per code
   let buildMs = 0; // slowest code of the frame being built
   let waiting = null; // { count, resolve, reject } while workers load or prepare
@@ -53,6 +53,7 @@
   }
   fileSelect.value = "rand-256k.bin";
   fpsInput.addEventListener("input", () => ($("fps-value").textContent = fpsInput.value));
+  $("gap-input").addEventListener("input", () => ($("gap-value").textContent = $("gap-input").value));
 
   // ---- Workers ----
 
@@ -132,7 +133,7 @@
   function paintGrid() {
     frames.forEach((b, i) => {
       const col = i % LAYOUT.cols, row = Math.floor(i / LAYOUT.cols);
-      ctx.drawImage(b, col * (codeW + GAP), row * (codeH + GAP));
+      ctx.drawImage(b, col * (codeW + gap), row * (codeH + gap));
     });
   }
 
@@ -218,8 +219,10 @@
         );
       });
 
-      grid.width = LAYOUT.cols * codeW + (LAYOUT.cols - 1) * GAP;
-      grid.height = LAYOUT.rows * codeH + (LAYOUT.rows - 1) * GAP;
+      const gapPct = parseInt($("gap-input").value, 10);
+      gap = Math.round((codeW * gapPct) / 100);
+      grid.width = LAYOUT.cols * codeW + (LAYOUT.cols - 1) * gap;
+      grid.height = LAYOUT.rows * codeH + (LAYOUT.rows - 1) * gap;
       ctx.fillStyle = "#fff";
       ctx.fillRect(0, 0, grid.width, grid.height);
 
@@ -245,6 +248,8 @@
           grid: LAYOUT.name,
           size,
           fps,
+          gap_pct: gapPct,
+          gap_px: gap,
           canvas: grid.width + "x" + grid.height,
         },
       });
