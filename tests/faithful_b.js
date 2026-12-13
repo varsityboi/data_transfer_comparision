@@ -102,7 +102,7 @@ async function recordOfficialSender() {
 async function recordOurSender() {
   const s = await launch(9336, TMP);
   try {
-    await s.cdp.goto(BASE + "/send/b");
+    await s.cdp.goto(BASE + "/send/b?test=1"); // ?test=1: saved as a test run
     await waitFor(s.cdp, `!document.getElementById("prepare-btn").disabled`, 30000, "our sender WASM");
     await s.cdp.evaluate(`
       document.getElementById("file-select").value = ${JSON.stringify(FILE)};
@@ -168,7 +168,7 @@ async function ourReceiver(setupJpeg, frames) {
   fs.writeFileSync(mjpeg, dataUrlsToMjpeg([...Array(60).fill(setupJpeg), ...frames]));
   const r = await launch(9338, TMP, fakeCameraArgs(mjpeg));
   try {
-    await r.cdp.goto(BASE + "/receive/b");
+    await r.cdp.goto(BASE + "/receive/b?test=1");
     await sleep(1500);
     await r.cdp.evaluate(`document.getElementById("start-btn").click()`);
     await waitFor(r.cdp, `!document.getElementById("status-complete").classList.contains("hidden") ||

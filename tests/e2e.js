@@ -27,7 +27,8 @@ const METHOD = (process.argv[2] || "a").toLowerCase();
 const FILE = process.argv[3] || "rand-64k.bin";
 const FPS = process.argv[4] || "15";
 const GRID = process.argv[5] || "3";
-const RECEIVER_URL = process.env.RECEIVER_URL || BASE + "/receive/" + METHOD;
+// ?test=1 marks the saved results as a test run (hidden on the compare page).
+const RECEIVER_URL = process.env.RECEIVER_URL || BASE + "/receive/" + METHOD + "?test=1";
 const OLD_RECEIVER = !!process.env.RECEIVER_URL;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-" + METHOD + "-"));
 const FILE_SIZES = { "rand-64k.bin": 65536, "rand-256k.bin": 262144, "rand-1m.bin": 1048576 };
@@ -107,7 +108,7 @@ const SENDERS = {
   const snd = await launch(9333, TMP);
   let rcv = null;
   try {
-    await snd.cdp.goto(BASE + "/send/" + METHOD);
+    await snd.cdp.goto(BASE + "/send/" + METHOD + "?test=1");
     await waitFor(snd.cdp, S.ready, 30000, "sender page to load");
     await snd.cdp.evaluate(`
       document.getElementById("file-select").value = ${JSON.stringify(FILE)};

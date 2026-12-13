@@ -7,11 +7,12 @@ Run:  python app.py            -> http://127.0.0.1:5000
 Debug (auto reload, local only): $env:FLASK_DEBUG = "1"; python app.py
 """
 
+import hmac
 import mimetypes
 import os
 import re
 
-import db
+import db  # also loads .env, so WRITE_KEY below can come from there
 from flask import Flask, abort, jsonify, render_template, request
 from jinja2 import TemplateNotFound
 
@@ -28,6 +29,17 @@ METHODS = {
 }
 
 RUN_RE = re.compile(r"^[A-Z0-9]{4,8}$")
+
+# Saving results needs this key (sent as the X-Write-Key header) when it is set.
+# Not set (local runs, tests): anyone may save. Reading results is always open.
+WRITE_KEY = os.environ.get("WRITE_KEY", "").strip()
+
+
+def _key_ok():
+    if not WRITE_KEY:
+        return True
+    given = request.headers.get("X-Write-Key", "")
+    return hmac.compare_digest(given.encode(), WRITE_KEY.encode())
 
 
 @app.route("/")
@@ -66,8 +78,16 @@ def lab(name):
         abort(404)
 
 
+@app.route("/api/key")
+def check_key():
+    """Lets a page ask, at load time, whether it needs a key and whether the one it has works."""
+    return jsonify({"needed": bool(WRITE_KEY), "ok": _key_ok()})
+
+
 @app.route("/api/results", methods=["POST"])
 def post_result():
+    if not _key_ok():
+        return jsonify({"error": "wrong or missing write key"}), 401
     body = request.get_json(silent=True) or {}
     run = str(body.get("run", ""))
     role = body.get("role")
