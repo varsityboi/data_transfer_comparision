@@ -1,17 +1,18 @@
 /**
  * Method C: where each code should be in the camera picture, and the guide boxes for the preview.
  *
- * The camera frame is cut into fixed regions (no search): 1x2 = two halves along the long side
- * (so the phone can be held sideways or upright), 2x2 = quarters. Code 1 is left (or top).
+ * The camera frame is cut into fixed regions (no search): 1x2 = two halves, split "lr" (left/right)
+ * or "tb" (top/bottom); with no split given, along the long side of the frame. 2x2 = quarters.
+ * Code 1 is left (or top).
  * Used by /receive/c and the lab receiver.
  */
 const GridRegions = (() => {
   const LAYOUTS = { "1x1": [1, 1], "1x2": [2, 1], "2x2": [2, 2] }; // [cols, rows]
 
   // Regions in camera pixels, even numbers (NV12 frames need that).
-  function make(layout, w, h) {
+  function make(layout, w, h, split) {
     let [cols, rows] = LAYOUTS[layout] || [1, 1];
-    if (layout === "1x2" && h > w) [cols, rows] = [1, 2]; // phone held upright: top / bottom
+    if (layout === "1x2" && (split || longSide(w, h)) === "tb") [cols, rows] = [1, 2];
     const even = (v) => v - (v % 2);
     const out = [];
     for (let r = 0; r < rows; r++)
@@ -39,9 +40,14 @@ const GridRegions = (() => {
     });
   }
 
+  // The split along the long side of the frame: a portrait frame -> top / bottom.
+  function longSide(w, h) {
+    return h > w ? "tb" : "lr";
+  }
+
   function clear(canvas) {
     canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
   }
 
-  return { LAYOUTS, make, draw, clear };
+  return { LAYOUTS, make, draw, clear, longSide };
 })();

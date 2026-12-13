@@ -16,6 +16,8 @@
  * Method C: the setup QR also gives the grid (e.g. 1x2) and the parts (encode id + size).
  * Each camera frame is cut into fixed regions (GridRegions), one per code, and every region
  * goes to the workers on its own. Guide boxes on the preview show where each code should be.
+ * Split (1x2): Left/Right or Top/Bottom as chosen, or Auto: the first camera frames are cut both
+ * ways in turn, and the first split under which every code has decoded is kept.
  * One sink takes all parts (upstream keeps up to 8 streams apart by encode id). Each part
  * is decompressed as soon as it is complete; when all are in, they are joined in order and
  * the SHA-256 check stops the clock. Meter units = decoded code frames, from all codes.
@@ -53,6 +55,8 @@ var CimbarRecvPage = (function () {
   const MAX_FRAME_DIM = 1600; // as method A, for the setup QR read
   const METHOD = location.pathname.split("/").pop().toUpperCase() === "C" ? "C" : "B";
   const guides = $("guides");
+  const splitSelect = $("split-select"); // method C only
+  const SPLIT_NAMES = { lr: "left / right", tb: "top / bottom" };
 
   let mainWasmReady = false;
   let workersReady = 0;
@@ -70,7 +74,10 @@ var CimbarRecvPage = (function () {
   let seen = null; // hashes of decoded frames (duplicate check)
   let diag = null;
   // method C
-  let regions = null; // camera regions, one per code (null = whole frame, method B)
+  let regionCache = {}; // camera regions per split and frame size
+  let split = null; // split in use: "lr" / "tb"; null while Auto is still trying
+  let trial = null; // Auto: { lr: Set, tb: Set } of codes decoded under each split, n = frames tried
+  let frameSize = ""; // camera frame "w x h", for the stats
   let partBytes = null; // decompressed parts, in setup order
   let partWire = null; // compressed size of each finished part
 
@@ -90,7 +97,10 @@ var CimbarRecvPage = (function () {
     completedBlob = null;
     seen = new Set();
     diag = newDiag();
-    regions = null;
+    regionCache = {};
+    split = null;
+    trial = { lr: new Set(), tb: new Set(), n: 0 };
+    frameSize = "";
     partBytes = null;
     partWire = null;
     GridRegions.clear(guides);
@@ -215,6 +225,10 @@ var CimbarRecvPage = (function () {
       partBytes = new Array(s.parts.length).fill(null);
       partWire = new Array(s.parts.length).fill(0);
       diag.perCode = s.parts.map(() => ({ tried: 0, ok: 0, lastOk: 0 }));
+      const choice = splitSelect ? splitSelect.value : "auto";
+      if (s.grid !== "1x2") useSplit("lr", "fixed for " + s.grid);
+      else if (choice !== "auto") useSplit(choice, "chosen");
+      else meter.extra("Split", "Auto: trying both…");
       recvStatusMsg.textContent += " Hold the phone so each code sits in its own box.";
     }
   }
@@ -239,7 +253,8 @@ var CimbarRecvPage = (function () {
     if (finishing || !setup) return;
     diag.frames++;
     diag.ms += data.ms || 0;
-    const code = regions ? diag.perCode[data.tag] : null;
+    const tag = data.tag || {};
+    const code = METHOD === "C" ? diag.perCode[tag.code] : null;
     if (code) code.tried++;
     if (!data.buff) {
       if (data.failed_extract) diag.failedExtract++;
@@ -258,6 +273,10 @@ var CimbarRecvPage = (function () {
     if (code) {
       code.ok++;
       code.lastOk = performance.now();
+      if (!split && trial[tag.split]) {
+        trial[tag.split].add(tag.code);
+        if (trial[tag.split].size === setup.parts.length) useSplit(tag.split, "Auto, after " + trial.n + " camera frames");
+      }
     }
     if (buff.length > diag.maxBytes) diag.maxBytes = buff.length;
     const h = frameHash(buff);
@@ -277,7 +296,7 @@ var CimbarRecvPage = (function () {
     if (finishing) return;
     if (meter.state.t0) {
       recvStatusMsg.textContent = "Receiving… any frames help.";
-      overlayText.textContent = "Receiving…";
+      overlayText.textContent = "Receiving…" + (METHOD === "C" ? " · split " + (split ? SPLIT_NAMES[split] : "Auto (trying)") : "");
     }
   }
 
@@ -403,17 +422,32 @@ var CimbarRecvPage = (function () {
     schedule();
   }
 
+  // Method C: keep this split from now on, and show it.
+  function useSplit(s, how) {
+    split = s;
+    meter.extra("Split", (setup.grid === "1x2" ? SPLIT_NAMES[s] : setup.grid) + " (" + how + ")");
+  }
+
+  function regionsFor(s, w, h) {
+    const key = s + " " + w + "x" + h;
+    return regionCache[key] || (regionCache[key] = GridRegions.make(setup.grid, w, h, s));
+  }
+
   // Method C: each region of the camera frame goes to the workers on its own.
+  // Auto, until a split is found: even frames are cut left/right, odd frames top/bottom.
   function readGrid(now) {
     const w = video.videoWidth, h = video.videoHeight;
-    if (!regions || regions.w !== w || regions.h !== h) {
-      regions = GridRegions.make(setup.grid, w, h);
-      regions.w = w;
-      regions.h = h;
+    if (frameSize !== w + " x " + h) {
+      frameSize = w + " x " + h;
+      meter.extra("Camera frame", frameSize + " px");
     }
-    regions.forEach((r, i) => CimbarFrames.on_frame(now, r, i).catch(() => {}));
+    const s = split || (trial.n++ % 2 ? "tb" : "lr");
+    regionsFor(s, w, h).forEach((r, i) => CimbarFrames.on_frame(now, r, { code: i, split: s }).catch(() => {}));
+    // Guide boxes: the split in use; while Auto tries, the one with more codes read so far
+    // (the long side of the frame if even).
+    const shown = split || (trial.tb.size > trial.lr.size ? "tb" : trial.lr.size > trial.tb.size ? "lr" : GridRegions.longSide(w, h));
     const t = performance.now();
-    GridRegions.draw(guides, video, regions, diag.perCode.map((c) => t - c.lastOk < 1000));
+    GridRegions.draw(guides, video, regionsFor(shown, w, h), diag.perCode.map((c) => t - c.lastOk < 1000));
   }
 
   function schedule() {
@@ -452,6 +486,7 @@ var CimbarRecvPage = (function () {
       startBtn.classList.add("hidden");
       stopBtn.classList.remove("hidden");
       zoomSelect.disabled = true;
+      if (splitSelect) splitSelect.disabled = true;
       showSection(statusActive);
       liveTimer = setInterval(() => {
         renderLive();
@@ -487,6 +522,7 @@ var CimbarRecvPage = (function () {
     startBtn.classList.remove("hidden");
     stopBtn.classList.add("hidden");
     zoomSelect.disabled = false;
+    if (splitSelect) splitSelect.disabled = false;
   }
 
   // A new transfer needs a fresh fountain sink: reload the page (simplest, no stale WASM state).

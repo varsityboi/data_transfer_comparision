@@ -22,6 +22,15 @@
           <option value="2">2×</option>
         </select>
       </label>
+      {% if method == 'c' %}
+      <label class="zoom-label">Split
+        <select id="split-select">
+          <option value="auto" selected>Auto</option>
+          <option value="lr">Left / Right</option>
+          <option value="tb">Top / Bottom</option>
+        </select>
+      </label>
+      {% endif %}
       <button id="start-btn" class="btn btn-primary">Start camera</button>
       <button id="stop-btn" class="btn btn-secondary hidden">Stop</button>
     </div>
