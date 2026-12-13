@@ -9,6 +9,7 @@ sender and receiver stats as JSON, so nothing the meters report is lost.
 
 import os
 import time
+from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 
@@ -104,6 +105,26 @@ def _pg_save(run, role, data, test):
         conn.execute(sql, {**cols, "run": run, "test": test, "data": Jsonb(data)})
 
 
+LIST_COLUMNS = ("run", "method", "file", "file_size", "kbps", "sha_ok", "test",
+                "sender", "receiver", "created_at", "updated_at")
+
+
+def _iso(t):
+    """Unix time (memory) or datetime (Postgres) -> ISO text, so both look the same in JSON."""
+    if isinstance(t, (int, float)):
+        t = datetime.fromtimestamp(t, timezone.utc)
+    return t.isoformat()
+
+
+def _pg_list(limit, include_test):
+    sql = f"SELECT {', '.join(LIST_COLUMNS)} FROM runs"
+    if not include_test:
+        sql += " WHERE NOT test"
+    sql += " ORDER BY created_at DESC LIMIT %s"
+    with _connect() as conn:
+        return [dict(zip(LIST_COLUMNS, row)) for row in conn.execute(sql, (limit,))]
+
+
 def _pg_get(run):
     with _connect() as conn:
         row = conn.execute("SELECT sender, receiver FROM runs WHERE run = %s", (run,)).fetchone()
@@ -132,3 +153,16 @@ def get(run):
         return _pg_get(run)
     row = _mem.get(run)
     return None if row is None else {"sender": row["sender"], "receiver": row["receiver"]}
+
+
+def list_runs(limit=1000, include_test=False):
+    """Newest runs first, each a dict with LIST_COLUMNS. Test runs are left out unless asked for."""
+    if using_neon():
+        rows = _pg_list(limit, include_test)
+    else:
+        rows = sorted(_mem.values(), key=lambda r: r["created_at"], reverse=True)
+        rows = [{k: r.get(k) for k in LIST_COLUMNS} for r in rows if include_test or not r["test"]][:limit]
+    for r in rows:
+        r["created_at"] = _iso(r["created_at"])
+        r["updated_at"] = _iso(r["updated_at"])
+    return rows

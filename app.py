@@ -10,8 +10,8 @@ Debug (auto reload, local only): $env:FLASK_DEBUG = "1"; python app.py
 import mimetypes
 import os
 import re
-import time
 
+import db
 from flask import Flask, abort, jsonify, render_template, request
 from jinja2 import TemplateNotFound
 
@@ -28,12 +28,6 @@ METHODS = {
 }
 
 RUN_RE = re.compile(r"^[A-Z0-9]{4,8}$")
-ROLES = ("sender", "receiver")
-
-# Step 2: results live in memory (lost on restart). Step 6 moves them to Neon.
-# run code -> {"sender": {...}, "receiver": {...}, "updated": unix time}
-_results = {}
-MAX_RUNS = 500
 
 
 @app.route("/")
@@ -78,23 +72,26 @@ def post_result():
     run = str(body.get("run", ""))
     role = body.get("role")
     data = body.get("data")
-    if not RUN_RE.match(run) or role not in ROLES or not isinstance(data, dict):
+    if not RUN_RE.match(run) or role not in db.ROLES or not isinstance(data, dict):
         return jsonify({"error": "need run (4-8 A-Z/0-9), role (sender|receiver) and data {}"}), 400
-    if run not in _results and len(_results) >= MAX_RUNS:
-        oldest = min(_results, key=lambda r: _results[r]["updated"])
-        del _results[oldest]
-    entry = _results.setdefault(run, {})
-    entry[role] = data
-    entry["updated"] = time.time()
+    db.save(run, role, data, test=body.get("test") is True)
     return jsonify({"ok": True})
 
 
 @app.route("/api/results/<run>")
 def get_result(run):
-    entry = _results.get(run)
+    if not RUN_RE.match(run):
+        abort(404)
+    entry = db.get(run)
     if not entry:
         return jsonify({"error": "unknown run"}), 404
-    return jsonify({"run": run, "sender": entry.get("sender"), "receiver": entry.get("receiver")})
+    return jsonify({"run": run, "sender": entry["sender"], "receiver": entry["receiver"]})
+
+
+@app.route("/api/runs")
+def list_runs():
+    """All saved runs, newest first. ?test=1 also includes the fake-camera test runs."""
+    return jsonify({"runs": db.list_runs(include_test=request.args.get("test") == "1")})
 
 
 if __name__ == "__main__":
