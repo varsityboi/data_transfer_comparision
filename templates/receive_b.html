@@ -30,6 +30,12 @@
           <option value="tb">Top / Bottom</option>
         </select>
       </label>
+      <label class="zoom-label" title="Where the picture is cut between the two codes: at the white gap between them (moves with your hand), or always in the middle.">Divider
+        <select id="divider-select">
+          <option value="follow" selected>Follow codes</option>
+          <option value="middle">Fixed middle</option>
+        </select>
+      </label>
       {% endif %}
       <button id="start-btn" class="btn btn-primary">Start camera</button>
       <button id="stop-btn" class="btn btn-secondary hidden">Stop</button>

@@ -16,6 +16,10 @@
  *        node tests\e2e.js c rand-256k.bin 15 --portrait --split=auto
  *          --portrait: method C only, every camera frame turned 90° (1080x1920, codes top / bottom)
  *          --split=auto|lr|tb: method C receiver split (default auto); the test checks the split in use
+ *          --divider=follow|middle: method C receiver dividing line (default: the page's "follow")
+ *          --shift=N: method C, codes shown at 80% size and moved N% of the frame width to the right
+ *            (a hand that drifted), e.g. --shift=10
+ *          --gap=0..30: method C sender gap between the codes, % of code width (default: the page's 10)
  * Old-receiver check for method A (protocol v3): run the OLD project's app on port 5001, then
  *        $env:RECEIVER_URL = "http://127.0.0.1:5001/receive"; node tests\e2e.js a
  * Note: a fake camera plays frames back cleanly, so this checks the code path, not real speed.
@@ -34,6 +38,9 @@ const FPS = ARGS[2] || "15";
 const GRID = ARGS[3] || "3";
 const PORTRAIT = FLAGS.includes("--portrait");
 const SPLIT = (FLAGS.find((f) => f.startsWith("--split=")) || "--split=auto").slice(8);
+const DIVIDER = (FLAGS.find((f) => f.startsWith("--divider=")) || "").slice(10);
+const SHIFT = parseFloat((FLAGS.find((f) => f.startsWith("--shift=")) || "--shift=0").slice(8)) || 0;
+const GAP = (FLAGS.find((f) => f.startsWith("--gap=")) || "").slice(6);
 // Method C: turn a 1920x1080 frame canvas t into a 1080x1920 one (code 1 ends up on top).
 const TURN = PORTRAIT
   ? `(() => { const r = document.createElement("canvas"); r.width = 1080; r.height = 1920;
@@ -99,7 +106,7 @@ const SENDERS = {
   },
   c: {
     ready: `!document.getElementById("prepare-btn").disabled`, // WASM loaded in every worker
-    settings: ``,
+    settings: GAP ? `document.getElementById("gap-input").max = "60"; document.getElementById("gap-input").value = ${JSON.stringify(GAP)};` : ``,
     // Every fake-camera frame is a 1920x1080 "laptop screen". (The 2112 px wide grid as it is would be
     // squeezed by the fake camera, which stops at 1920 px.) Setup QR in the middle, 1000 px.
     setupFrame: `(() => {
@@ -118,9 +125,9 @@ const SENDERS = {
       c.drawImage = function (...a) {
         orig.apply(this, a);
         if (++n % 2) return;
-        const s = Math.min(1912 / cv.width, 1072 / cv.height), w = cv.width * s, h = cv.height * s;
+        const s = Math.min(1912 / cv.width, 1072 / cv.height) * (${SHIFT} ? 0.8 : 1), w = cv.width * s, h = cv.height * s;
         q.fillStyle = "#fff"; q.fillRect(0, 0, 1920, 1080);
-        q.drawImage(cv, (1920 - w) / 2, (1080 - h) / 2, w, h);
+        q.drawImage(cv, (1920 - w) / 2 + ${SHIFT} * 19.2, (1080 - h) / 2, w, h);
         window.__frames.push(${TURN}.toDataURL("image/jpeg", 0.92));
       };`,
     framesWanted: async () => Math.ceil((FILE_SIZES[FILE] / 2 / 7500) * 2) + 10, // each code carries half
@@ -170,6 +177,7 @@ const SENDERS = {
     await rcv.cdp.goto(RECEIVER_URL);
     await sleep(1500); // let the WASM / workers load
     if (METHOD === "c") await rcv.cdp.evaluate(`document.getElementById("split-select").value = ${JSON.stringify(SPLIT)}`);
+    if (METHOD === "c" && DIVIDER) await rcv.cdp.evaluate(`document.getElementById("divider-select").value = ${JSON.stringify(DIVIDER)}`);
     await rcv.cdp.evaluate(`document.getElementById("start-btn").click()`);
     await waitFor(
       rcv.cdp,

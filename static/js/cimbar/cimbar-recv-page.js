@@ -56,6 +56,7 @@ var CimbarRecvPage = (function () {
   const METHOD = location.pathname.split("/").pop().toUpperCase() === "C" ? "C" : "B";
   const guides = $("guides");
   const splitSelect = $("split-select"); // method C only
+  const dividerSelect = $("divider-select"); // method C only: "follow" the gap, or "middle"
   const SPLIT_NAMES = { lr: "left / right", tb: "top / bottom" };
 
   let mainWasmReady = false;
@@ -78,6 +79,8 @@ var CimbarRecvPage = (function () {
   let split = null; // split in use: "lr" / "tb"; null while Auto is still trying
   let trial = null; // Auto: { lr: Set, tb: Set } of codes decoded under each split, n = frames tried
   let frameSize = ""; // camera frame "w x h", for the stats
+  let follow = true; // the dividing line follows the white gap between the codes
+  let cuts = null; // per split: { cut: where the line is (0.5 = middle), found, missed, min, max, sum }
   let partBytes = null; // decompressed parts, in setup order
   let partWire = null; // compressed size of each finished part
 
@@ -128,6 +131,7 @@ var CimbarRecvPage = (function () {
   }
 
   function updateExtras() {
+    dividerStats();
     const st = CimbarFrames.stats();
     const n = diag.frames || 1;
     meter.extra("Frame results", diag.decoded + " decoded · " + diag.failedExtract + " not found · " +
@@ -226,10 +230,14 @@ var CimbarRecvPage = (function () {
       partWire = new Array(s.parts.length).fill(0);
       diag.perCode = s.parts.map(() => ({ tried: 0, ok: 0, lastOk: 0 }));
       const choice = splitSelect ? splitSelect.value : "auto";
+      follow = dividerSelect ? dividerSelect.value === "follow" : true;
+      cuts = { lr: newCut(), tb: newCut() };
+      meter.extra("Divider", follow ? "follows the codes" : "fixed middle");
       if (s.grid !== "1x2") useSplit("lr", "fixed for " + s.grid);
       else if (choice !== "auto") useSplit(choice, "chosen");
       else meter.extra("Split", "Auto: trying both…");
-      recvStatusMsg.textContent += " Hold the phone so each code sits in its own box.";
+      recvStatusMsg.textContent = "Setup read ✓ Fit BOTH codes fully inside their boxes, then press Start on the sender.";
+      overlayText.textContent = "Setup read ✓ Fit BOTH codes inside their boxes, then press Start";
     }
   }
 
@@ -296,7 +304,7 @@ var CimbarRecvPage = (function () {
     if (finishing) return;
     if (meter.state.t0) {
       recvStatusMsg.textContent = "Receiving… any frames help.";
-      overlayText.textContent = "Receiving…" + (METHOD === "C" ? " · split " + (split ? SPLIT_NAMES[split] : "Auto (trying)") : "");
+      if (METHOD === "B") overlayText.textContent = "Receiving…"; // method C: readGrid() sets it
     }
   }
 
@@ -433,6 +441,51 @@ var CimbarRecvPage = (function () {
     return regionCache[key] || (regionCache[key] = GridRegions.make(setup.grid, w, h, s));
   }
 
+  function newCut() {
+    return { cut: 0.5, found: 0, missed: 0, min: 1, max: 0, sum: 0, ms: 0, last: 0 };
+  }
+
+  // Method C, divider "follow": move the line to the white gap between the codes. Small moves are
+  // smoothed (camera noise); a big jump is taken at once (the hand moved). No clear gap: keep the line.
+  // The search reads pixels back from the video (slow on phones), so it runs at most every 250 ms;
+  // a hand drifts much slower than that.
+  const CUT_EVERY_MS = 250;
+  function followCut(s) {
+    const c = cuts[s];
+    const t0 = performance.now();
+    if (t0 - c.last < CUT_EVERY_MS) return c.cut;
+    c.last = t0;
+    const f = GridRegions.findCut(video, s);
+    c.ms += performance.now() - t0;
+    if (!f) {
+      c.missed++;
+      return c.cut;
+    }
+    c.cut = Math.abs(f.cut - c.cut) > 0.08 ? f.cut : c.cut * 0.6 + f.cut * 0.4;
+    c.found++;
+    c.sum += c.cut;
+    c.min = Math.min(c.min, c.cut);
+    c.max = Math.max(c.max, c.cut);
+    return c.cut;
+  }
+
+  // Regions for split s on this frame: halves, or cut at the gap.
+  function regionsNow(s, w, h) {
+    if (!follow || setup.grid !== "1x2") return regionsFor(s, w, h);
+    return GridRegions.make(setup.grid, w, h, s, followCut(s));
+  }
+
+  function dividerStats() {
+    if (!follow || !cuts) return;
+    const c = cuts[split || "lr"];
+    const n = c.found + c.missed;
+    meter.extra("Divider", n
+      ? "follows the codes · at " + (100 * c.cut).toFixed(1) + "% now, " + (100 * c.min).toFixed(1) + "–" +
+        (100 * c.max).toFixed(1) + "% seen · gap found in " + Math.round((100 * c.found) / n) + "% of frames · " +
+        (c.ms / n).toFixed(1) + " ms per search"
+      : "follows the codes");
+  }
+
   // Method C: each region of the camera frame goes to the workers on its own.
   // Auto, until a split is found: even frames are cut left/right, odd frames top/bottom.
   function readGrid(now) {
@@ -442,12 +495,21 @@ var CimbarRecvPage = (function () {
       meter.extra("Camera frame", frameSize + " px");
     }
     const s = split || (trial.n++ % 2 ? "tb" : "lr");
-    regionsFor(s, w, h).forEach((r, i) => CimbarFrames.on_frame(now, r, { code: i, split: s }).catch(() => {}));
+    const regs = regionsNow(s, w, h);
+    regs.forEach((r, i) => CimbarFrames.on_frame(now, r, { code: i, split: s }).catch(() => {}));
     // Guide boxes: the split in use; while Auto tries, the one with more codes read so far
     // (the long side of the frame if even).
     const shown = split || (trial.tb.size > trial.lr.size ? "tb" : trial.lr.size > trial.tb.size ? "lr" : GridRegions.longSide(w, h));
     const t = performance.now();
-    GridRegions.draw(guides, video, regionsFor(shown, w, h), diag.perCode.map((c) => t - c.lastOk < 1000));
+    const boxes = shown === s ? regs : follow && setup.grid === "1x2" ? GridRegions.make(setup.grid, w, h, shown, cuts[shown].cut) : regionsFor(shown, w, h);
+    GridRegions.draw(guides, video, boxes, diag.perCode.map((c) => t - c.lastOk < 1000));
+    if (meter.state.t0 && !finishing) {
+      // a code not read for 1.5 s has most likely slipped out of its box: say which one
+      const lost = diag.perCode.map((c, i) => (t - Math.max(c.lastOk, meter.state.t0) > 1500 ? i + 1 : 0)).filter(Boolean);
+      overlayText.textContent = lost.length
+        ? "⚠ Code " + lost.join(" + ") + " not read: fit BOTH codes inside their boxes"
+        : "Receiving… · split " + (split ? SPLIT_NAMES[split] : "Auto (trying)");
+    }
   }
 
   function schedule() {
@@ -487,6 +549,7 @@ var CimbarRecvPage = (function () {
       stopBtn.classList.remove("hidden");
       zoomSelect.disabled = true;
       if (splitSelect) splitSelect.disabled = true;
+      if (dividerSelect) dividerSelect.disabled = true;
       showSection(statusActive);
       liveTimer = setInterval(() => {
         renderLive();
@@ -523,6 +586,7 @@ var CimbarRecvPage = (function () {
     stopBtn.classList.add("hidden");
     zoomSelect.disabled = false;
     if (splitSelect) splitSelect.disabled = false;
+    if (dividerSelect) dividerSelect.disabled = false;
   }
 
   // A new transfer needs a fresh fountain sink: reload the page (simplest, no stale WASM state).
