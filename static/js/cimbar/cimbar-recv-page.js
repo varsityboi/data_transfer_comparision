@@ -1,5 +1,5 @@
 /**
- * Method B and C receiver page (/receive/b, /receive/c).
+ * Method B, C and D receiver page (/receive/b, /receive/c, /receive/d).
  *
  * 1. Camera on; read the setup QR with the ZXing worker (same worker as method A).
  *    The setup QR gives run code, cimbar mode, file and SHA-256. The cimbar mode is
@@ -53,7 +53,8 @@ var CimbarRecvPage = (function () {
   const diagSummary = $("diag-summary");
 
   const MAX_FRAME_DIM = 1600; // as method A, for the setup QR read
-  const METHOD = location.pathname.split("/").pop().toUpperCase() === "C" ? "C" : "B";
+  // B and D (cimbar with more colours / shapes) work the same here; only the mode differs.
+  const METHOD = { C: "C", D: "D" }[location.pathname.split("/").pop().toUpperCase()] || "B";
   const guides = $("guides");
   const splitSelect = $("split-select"); // method C only
   const dividerSelect = $("divider-select"); // method C only: "follow" the gap, or "middle"
@@ -305,7 +306,7 @@ var CimbarRecvPage = (function () {
     if (finishing) return;
     if (meter.state.t0) {
       recvStatusMsg.textContent = "Receiving… any frames help.";
-      if (METHOD === "B") overlayText.textContent = "Receiving…"; // method C: readGrid() sets it
+      if (METHOD !== "C") overlayText.textContent = "Receiving…"; // method C: readGrid() sets it
     }
   }
 

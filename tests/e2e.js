@@ -13,6 +13,7 @@
  *        node tests\e2e.js a rand-64k.bin 15 3
  *        node tests\e2e.js b rand-256k.bin 15
  *        node tests\e2e.js c rand-256k.bin 15     (method C: 2 codes, 1x2)
+ *        node tests\e2e.js d rand-256k.bin 15     (method D: same page as B, mode D1 = 8 colours, our D build)
  *        node tests\e2e.js c rand-256k.bin 15 --portrait --split=auto
  *          --portrait: method C only, every camera frame turned 90° (1080x1920, codes top / bottom)
  *          --split=auto|lr|tb: method C receiver split (default auto); the test checks the split in use
@@ -139,6 +140,8 @@ const SENDERS = {
   },
 };
 
+SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
+
 (async () => {
   const S = SENDERS[METHOD];
   if (!S) throw new Error("Unknown method " + METHOD + " (have: " + Object.keys(SENDERS).join(", ") + ")");
@@ -212,7 +215,7 @@ const SENDERS = {
     let ok = out.sha === "PASS" && both.receiver && both.receiver.sha_ok === true && both.sender;
     if (METHOD !== "a") {
       // each page records the cimbar WASM build it really loaded: it must be the one asked for
-      const name = (w) => (w === "ours" ? "our build of v0.6.9" : "official v0.6.9");
+      const name = (w) => ({ ours: "our build of v0.6.9", d: "our build with D modes", "v0.6.9": "official v0.6.9" }[w || (METHOD === "d" ? "d" : "v0.6.9")]);
       const sentWith = (both.sender.settings || {}).wasm, readWith = (both.receiver.extras || {})["cimbar WASM"];
       const wasmOk = sentWith === name(SEND_WASM) && readWith === name(RECV_WASM);
       console.log("  WASM check: sender " + sentWith + ", receiver " + readWith + (wasmOk ? " ✓" : " ✗ (expected " + name(SEND_WASM) + " / " + name(RECV_WASM) + ")"));

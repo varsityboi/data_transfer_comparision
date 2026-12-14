@@ -1,5 +1,8 @@
 /**
- * Method B sender page: normal cimbar, drawn by the libcimbar WASM (WebGL) on a <canvas>.
+ * Method B and D sender page: one cimbar code, drawn by the libcimbar WASM (WebGL) on a <canvas>.
+ * B = normal cimbar (mode 68). D = cimbar with more colours / shapes, from our own libcimbar
+ * build: D1 = mode 69 = mode B's layout with 8 colours (4 shape bits + 3 colour bits per tile,
+ * against 4 + 2 in mode B).
  *
  * Each due tick: CimbarSend.render() puts the prepared frame on screen, the sender meter
  * counts it, then CimbarSend.nextFrame() encodes the next frame in a setTimeout, the same
@@ -12,7 +15,8 @@
  */
 var CimbarSendPage = (function () {
   const $ = (id) => document.getElementById(id);
-  const MODES = { B: 68 }; // upstream mode values: 4C=4, Bu=66, Bm=67, B=68
+  const MODES = { B: 68, D1: 69 }; // upstream: Bu=66, Bm=67, B=68. Ours: D1=69
+  const METHOD = location.pathname.split("/").pop().toUpperCase() === "D" ? "D" : "B";
 
   const fileSelect = $("file-select");
   const fpsInput = $("fps-input");
@@ -37,7 +41,7 @@ var CimbarSendPage = (function () {
   let meter = null;
   let run = null;
   let fps = 15;
-  let mode = "B";
+  let mode = METHOD === "D" ? "D1" : "B";
   let running = false;
   let nextReady = false;
   let nextDue = 0;
@@ -119,10 +123,11 @@ var CimbarSendPage = (function () {
       const name = fileSelect.value;
       const bytes = TestFiles.generate(name);
       fps = parseInt(fpsInput.value, 10);
+      if ($("mode-select")) mode = $("mode-select").value;
       run = RunCode.make();
       setupBytes = SetupQR.make({
         run,
-        method: "B",
+        method: METHOD,
         mode,
         mode_val: MODES[mode],
         grid: "1x1",
@@ -146,7 +151,7 @@ var CimbarSendPage = (function () {
 
       meter = SendMeter.create({
         run,
-        method: "B",
+        method: METHOD,
         settings: {
           file: name,
           file_size: bytes.length,

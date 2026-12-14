@@ -27,6 +27,7 @@ METHODS = {
     "a": "QR grid + fountain code",
     "b": "normal cimbar (mode B)",
     "c": "cimbar grid (2 codes at once)",
+    "d": "cimbar with more colours / shapes",
 }
 
 RUN_RE = re.compile(r"^[A-Z0-9]{4,8}$")

@@ -1,16 +1,22 @@
 {% extends "base.html" %}
-{% block title %}Send B — {{ method_name }}{% endblock %}
+{% block title %}Send {{ method|upper }} — {{ method_name }}{% endblock %}
 {% block body_class %}send-page{% endblock %}
 {% block content %}
 <div id="send-settings" class="status-card send-settings">
-  <h3>Method B: {{ method_name }}</h3>
+  <h3>Method {{ method|upper }}: {{ method_name }}</h3>
   <div class="form-row">
     <label for="file-select">Test file</label>
     <select id="file-select"></select>
   </div>
   <div class="form-row">
-    <label>cimbar mode</label>
+    <label for="mode-select">cimbar mode</label>
+    {% if method == 'd' %}
+    <select id="mode-select">
+      <option value="D1" selected>D1: 8 colours (mode 69, 7 bits per tile)</option>
+    </select>
+    {% else %}
     <select disabled><option>B (libcimbar default)</option></select>
+    {% endif %}
   </div>
   <div class="form-row">
     <label for="fps-input">Target fps: <strong id="fps-value">15</strong></label>
