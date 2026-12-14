@@ -50,6 +50,9 @@ var CimbarSendPage = (function () {
   let setupBytes = null;
   let showingSetup = false;
   let shownPct = 0; // code size on screen, % of its real pixel size (100 = 1:1)
+  let codeSize = ""; // canvas size right after Prepare, e.g. "1040x1040"
+  let canvasFixes = 0; // times keepCanvasSize() had to put it back
+  let marginPct = 0; // black margin round the code, % of the code size (smallest side)
   let meterSettings = null; // the sender meter's settings: shown_pct = smallest size while sending
   const sizeInfo = $("size-info");
 
@@ -69,29 +72,60 @@ var CimbarSendPage = (function () {
   // In Fullscreen the bar moves to the right side and the code is shown at exactly
   // 1 canvas px = 1 screen px (CSS size = canvas size / devicePixelRatio), top-left at 0,0.
   // A code shown smaller than that loses detail (each tile is less than 8 screen px), so warn.
+  // The page round the code is black (as cimbar.org): a white page next to the code makes the
+  // phone camera darken the picture and glow into the code's edge. The code sits in the middle,
+  // on whole screen pixels, with a black margin of MARGIN on every side when it fits (Fullscreen:
+  // 1:1 comes first, even if the margin is then smaller).
+  const MARGIN = 0.05;
   function scaleCanvas() {
     const bar = document.querySelector(".send-bar");
     const full = !!document.fullscreenElement;
     document.body.classList.toggle("send-full", full);
     const dpr = window.devicePixelRatio || 1;
-    const availW = full ? window.innerWidth - bar.offsetWidth : window.innerWidth - 8;
-    const availH = full ? window.innerHeight : window.innerHeight - bar.offsetHeight - 8;
-    let w = availW, h = availH;
+    const snap = (v) => Math.max(0, Math.floor(v * dpr) / dpr); // whole screen pixels
+    const availW = full ? window.innerWidth - bar.offsetWidth : window.innerWidth;
+    const availH = full ? window.innerHeight : window.innerHeight - bar.offsetHeight;
+    let w = Math.floor(availW / (1 + 2 * MARGIN)), h = Math.floor(availH / (1 + 2 * MARGIN));
     if (w / h > aspect) w = Math.floor(h * aspect);
     else h = Math.floor(w / aspect);
     const realW = canvas.width / dpr, realH = canvas.height / dpr; // CSS px for 1:1
     const oneToOne = full && realW <= availW && realH <= availH;
-    canvas.style.width = (oneToOne ? realW : w) + "px";
-    canvas.style.height = (oneToOne ? realH : h) + "px";
-    if (showingSetup) SetupQR.draw(setupCanvas, setupBytes, Math.min(w, h));
+    const cssW = oneToOne ? realW : w, cssH = oneToOne ? realH : h;
+    canvas.style.width = cssW + "px";
+    canvas.style.height = cssH + "px";
+    canvas.style.marginLeft = snap((availW - cssW) / 2) + "px";
+    canvas.style.marginTop = snap((availH - cssH) / 2) + "px";
+    marginPct = Math.floor((Math.min(availW - cssW, availH - cssH) / 2 / cssW) * 100);
+    if (showingSetup) {
+      const side = Math.min(w, h);
+      SetupQR.draw(setupCanvas, setupBytes, side);
+      setupCanvas.style.marginLeft = snap((availW - side) / 2) + "px";
+      setupCanvas.style.marginTop = snap((availH - side) / 2) + "px";
+    }
 
-    shownPct = Math.round(((oneToOne ? realW : w) * dpr * 100) / canvas.width);
-    if (running && meterSettings) meterSettings.shown_pct = Math.min(meterSettings.shown_pct || 999, shownPct);
+    shownPct = Math.round((cssW * dpr * 100) / canvas.width);
+    if (running && meterSettings) {
+      meterSettings.shown_pct = Math.min(meterSettings.shown_pct || 999, shownPct);
+      meterSettings.margin_pct = Math.min(meterSettings.margin_pct ?? 999, marginPct);
+    }
     sizeInfo.classList.toggle("bad", shownPct < 100);
-    if (shownPct === 100) sizeInfo.textContent = "code shown 1:1 ✓";
+    if (shownPct === 100) sizeInfo.textContent = "code shown 1:1 ✓ · black margin " + marginPct + "%";
     else if (shownPct > 100) sizeInfo.textContent = "code shown at " + shownPct + "%";
     else if (!full) sizeInfo.textContent = "⚠ code shown at " + shownPct + "% (blurred): press Fullscreen";
     else sizeInfo.textContent = "⚠ code shown at " + shownPct + "%: screen too small for 1:1, lower Windows scaling or browser zoom";
+  }
+
+  // Emscripten's GLFW layer can put the canvas back to another size (seen after a pixel-ratio or
+  // window change, e.g. browser zoom): the code is then cut. libcimbar's init_window() sizes its
+  // window (and GL viewport) for the current mode again.
+  function keepCanvasSize() {
+    if (!codeSize || canvas.width + "x" + canvas.height === codeSize) return;
+    const was = canvas.width + "x" + canvas.height;
+    CimbarSend.init_window();
+    canvasFixes++;
+    if (meterSettings) meterSettings.canvas_fixes = canvasFixes;
+    console.log("canvas was " + was + ", set back to " + canvas.width + "x" + canvas.height);
+    scaleCanvas();
   }
 
   function showSetup(on) {
@@ -122,6 +156,7 @@ var CimbarSendPage = (function () {
       meter.lateTick();
       return;
     }
+    keepCanvasSize();
     CimbarSend.render();
     meter.frameShown(ts);
     nextReady = false;
@@ -165,6 +200,7 @@ var CimbarSendPage = (function () {
         windowReady = true;
       }
       aspect = CimbarSend.setMode(MODES[mode]);
+      codeSize = canvas.width + "x" + canvas.height; // the WASM's window size for this mode
       const res = CimbarSend.importBytes(name, bytes);
       if (res !== 0) throw new Error("cimbar encode failed (" + res + ")");
       scaleCanvas();
@@ -205,6 +241,7 @@ var CimbarSendPage = (function () {
     running = true;
     nextDue = 0;
     meterSettings.shown_pct = shownPct;
+    meterSettings.margin_pct = marginPct;
     meter.start();
     showSetup(false);
     startBtn.classList.add("hidden");

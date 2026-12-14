@@ -961,6 +961,20 @@ body.stage-on .container {
   margin-top: 4px;
 }
 
+/* cimbar senders (B, C, D): black page round the code, as cimbar.org (a white page makes the phone
+   camera darken the picture and glow into the code's edge). The scripts centre the code with
+   margins; method A keeps its white page (QR codes need a light border). */
+.send-stage.cimbar-stage {
+  background: #000;
+  align-items: flex-start;
+}
+
+.cimbar-stage #canvas,
+.cimbar-stage #setup-canvas,
+.cimbar-stage #grid-canvas {
+  margin-top: 0;
+}
+
 /* Method B / D sender: how big the code is on screen; red when smaller than 1:1 */
 .size-info {
   font-family: var(--mono);

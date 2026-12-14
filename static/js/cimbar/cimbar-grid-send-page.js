@@ -138,15 +138,27 @@
   }
 
   // "fit" shrinks or grows the grid to the window; "sharp" shows 1 code pixel as 1 screen pixel.
+  // Black page round the grid (as /send/b), the grid in the middle on whole screen pixels, with a
+  // black margin of MARGIN on every side in "fit" (the white gap between the codes stays: the
+  // receiver's divider finds it).
+  const MARGIN = 0.05;
   function scaleCanvas() {
     const dpr = window.devicePixelRatio || 1;
-    const w = window.innerWidth - 8;
-    const h = window.innerHeight - document.querySelector(".send-bar").offsetHeight - 8;
-    const fit = Math.min(w / grid.width, h / grid.height);
+    const snap = (v) => Math.max(0, Math.floor(v * dpr) / dpr);
+    const w = window.innerWidth;
+    const h = window.innerHeight - document.querySelector(".send-bar").offsetHeight;
+    const fit = Math.min(w / grid.width, h / grid.height) / (1 + 2 * MARGIN);
     const scale = size === "sharp" ? 1 / dpr : fit;
     grid.style.width = grid.width * scale + "px";
     grid.style.height = grid.height * scale + "px";
-    if (showingSetup) SetupQR.draw(setupCanvas, setupBytes, Math.floor(Math.min(w, h)));
+    grid.style.marginLeft = snap((w - grid.width * scale) / 2) + "px";
+    grid.style.marginTop = snap((h - grid.height * scale) / 2) + "px";
+    if (showingSetup) {
+      const side = Math.floor(Math.min(w, h) / (1 + 2 * MARGIN));
+      SetupQR.draw(setupCanvas, setupBytes, side);
+      setupCanvas.style.marginLeft = snap((w - side) / 2) + "px";
+      setupCanvas.style.marginTop = snap((h - side) / 2) + "px";
+    }
     $("size-info").textContent =
       "shown at " + Math.round(scale * dpr * 100) + "%" + (scale > fit + 0.001 ? " (does not fit, press Fullscreen)" : "");
   }

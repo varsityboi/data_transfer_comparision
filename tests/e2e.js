@@ -23,6 +23,9 @@
  *          --gap=0..30: method C sender gap between the codes, % of code width (default: the page's 10)
  *          --blank=N: N white camera frames (no code) between the setup QR and the data; the test then
  *            checks that the scan-mode border went red, then green, then done
+ *          --page=white|black: methods B / D, every camera frame is a 1920x1080 "laptop screen" like the
+ *            sender's Fullscreen 1:1 layout: code at the top-left, dark button bar on the right
+ *            (288 px), the rest of the page white or black
  *          --save-frames: cimbar methods, tick "Save frames" on the receiver, download the file at the
  *            end and check it (frame count, kinds, sizes)
  *          --send-wasm=ours / --recv-wasm=ours: cimbar methods, use our own WASM build on the sender /
@@ -59,6 +62,15 @@ const flagValue = (name) => (process.argv.slice(2).find((f) => f.startsWith("--"
 const SEND_WASM = flagValue("send-wasm");
 const BLANK = parseInt(flagValue("blank"), 10) || 0;
 const SAVE_FRAMES = FLAGS.includes("--save-frames");
+const PAGE = flagValue("page"); // "", "white" or "black"
+// --page: put a canvas on a 1920x1080 screen (runs in the sender page; c = canvas to draw)
+const ON_PAGE = `((c) => {
+  const t = document.createElement("canvas"); t.width = 1920; t.height = 1080;
+  const q = t.getContext("2d");
+  q.fillStyle = ${JSON.stringify(PAGE === "black" ? "#000" : "#fff")}; q.fillRect(0, 0, 1920, 1080);
+  q.fillStyle = "#111827"; q.fillRect(1920 - 288, 0, 288, 1080);
+  q.drawImage(c, 0, 0);
+  return t; })`;
 const RECV_WASM = flagValue("recv-wasm");
 const RECEIVER_URL = process.env.RECEIVER_URL || BASE + "/receive/" + METHOD + "?test=1" + (RECV_WASM ? "&wasm=" + RECV_WASM : "");
 const OLD_RECEIVER = !!process.env.RECEIVER_URL;
@@ -109,12 +121,12 @@ const SENDERS = {
       const c = t.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, t.width, t.height);
       const side = Math.min(t.width, t.height);
       c.drawImage(sc, (t.width - side) / 2, (t.height - side) / 2, side, side);
-      return t.toDataURL("image/jpeg", 0.92); })()`,
+      return (${PAGE ? "ON_PAGE_FN(t)" : "t"}).toDataURL("image/jpeg", 0.92); })()`.replace("ON_PAGE_FN", ON_PAGE),
     // WebGL: copy the canvas right after render(), while its drawing buffer is valid
     hookFrames: `
       const cv = document.getElementById("canvas");
       const orig = CimbarSend.render;
-      CimbarSend.render = function () { const r = orig(); window.__frames.push(cv.toDataURL("image/jpeg", 0.92)); return r; };`,
+      CimbarSend.render = function () { const r = orig(); window.__frames.push((${PAGE ? ON_PAGE + "(cv)" : "cv"}).toDataURL("image/jpeg", 0.92)); return r; };`,
     framesWanted: async () => Math.ceil((FILE_SIZES[FILE] / 7500) * 2) + 10,
   },
   c: {
