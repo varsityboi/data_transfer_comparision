@@ -6,6 +6,13 @@
  * line with progress %, KB/s and time; a small X button leaves scan mode. While scanning, the
  * screen is kept awake (Screen Wake Lock API, where the browser has it).
  *
+ * Once the setup is read, a thick border round the screen says how the decoder is doing, from
+ * what the page reported to the meter (m.look) in the last 0.5 s, updated 4 times a second:
+ *   green  "Reading"                    data decoded
+ *   yellow "Hold still / move closer"   code found, but no data (or errors)
+ *   red    "Code not found"             no code in the picture
+ * (The current colour is also in document.body.dataset.scanBorder, for the tests.)
+ *
  * Scan mode ends by itself when the run ends (complete or error), so the full stats show again.
  * It only changes what is shown: frames are captured and decoded exactly as before.
  *
@@ -27,6 +34,20 @@
   const topLine = document.createElement("div");
   topLine.className = "scan-top";
   wrapper.appendChild(topLine);
+
+  const border = document.createElement("div");
+  border.className = "scan-border";
+  wrapper.appendChild(border);
+  const word = document.createElement("div");
+  word.className = "scan-word";
+  wrapper.appendChild(word);
+
+  const RECENT_MS = 500;
+  const LOOKS = [
+    ["data", "green", "Reading"],
+    ["found", "yellow", "Hold still / move closer"],
+    ["none", "red", "Code not found"],
+  ];
 
   let on = false;
   let wake = null;
@@ -59,6 +80,9 @@
     if (!on) return;
     window.__scanExit = why; // for the tests
     on = false;
+    border.dataset.colour = "";
+    word.textContent = "";
+    document.body.dataset.scanBorder = why === "status-complete" ? "done" : "";
     document.body.classList.remove("scan-on");
     Preview.setFull(false);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -71,6 +95,7 @@
   function update() {
     const m = typeof Meter !== "undefined" ? Meter.current : null; // meter.js: a top-level const, not on window
     const s = m && m.state;
+    showBorder(s);
     if (!s || !s.setup) {
       topLine.textContent = "Aim at the setup QR on the laptop";
       return;
@@ -83,6 +108,22 @@
     const size = s.setup.fileSize || 0;
     const kbps = secs > 0 ? (s.progress * size) / 1024 / secs : 0;
     topLine.textContent = (s.progress * 100).toFixed(0) + "% · " + kbps.toFixed(1) + " KB/s · " + secs.toFixed(1) + " s";
+  }
+
+  // The best thing seen in the last 0.5 s; with nothing new (slow decoder), keep the last colour.
+  function showBorder(s) {
+    let colour = "";
+    let text = "";
+    if (s && s.setup && s.look) {
+      const t = performance.now();
+      const hit = LOOKS.find(([kind]) => t - s.look[kind] < RECENT_MS);
+      if (hit) [, colour, text] = hit;
+      else if (border.dataset.colour) return;
+    }
+    border.dataset.colour = colour;
+    word.dataset.colour = colour;
+    word.textContent = text;
+    document.body.dataset.scanBorder = colour;
   }
 
   // "Start camera" is a tap, so the browser allows fullscreen and the wake lock here

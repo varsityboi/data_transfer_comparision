@@ -10,6 +10,8 @@
  *                                   useful = units not seen before
  *                                   bytes  = payload bytes in those units
  *   m.progress(fraction)            0..1 of the file
+ *   m.look(kind)                    what one decode attempt saw, for the scan-mode border:
+ *                                   "data" (decoded), "found" (code found, no data) or "none"
  *   m.extra(label, value)           method-specific lines for the stats
  *   m.updateSetup({...})            fill in setup values only known later (wireSize, unitsNeeded)
  *   await m.finish(fileBytes)       file rebuilt: hashes it; clock stops when SHA-256 passes
@@ -44,6 +46,7 @@ const Meter = (() => {
       shaOk: null,
       extras: [],
       sender: null,
+      look: { data: 0, found: 0, none: 0 }, // last time (ms) each kind was seen
     };
 
     const now = () => performance.now();
@@ -90,6 +93,10 @@ const Meter = (() => {
         s.units += units;
         s.useful += useful;
         s.bytes += bytes;
+      },
+
+      look(kind) {
+        if (kind in s.look) s.look[kind] = now();
       },
 
       progress(fraction) {

@@ -21,6 +21,8 @@
  *          --shift=N: method C, codes shown at 80% size and moved N% of the frame width to the right
  *            (a hand that drifted), e.g. --shift=10
  *          --gap=0..30: method C sender gap between the codes, % of code width (default: the page's 10)
+ *          --blank=N: N white camera frames (no code) between the setup QR and the data; the test then
+ *            checks that the scan-mode border went red, then green, then done
  *          --send-wasm=ours / --recv-wasm=ours: cimbar methods, use our own WASM build on the sender /
  *            receiver page instead of the official v0.6.9 release (?wasm=ours)
  * Old-receiver check for method A (protocol v3): run the OLD project's app on port 5001, then
@@ -52,6 +54,7 @@ const TURN = PORTRAIT
 // ?test=1 marks the saved results as a test run (hidden on the compare page).
 const flagValue = (name) => (process.argv.slice(2).find((f) => f.startsWith("--" + name + "=")) || "").slice(name.length + 3);
 const SEND_WASM = flagValue("send-wasm");
+const BLANK = parseInt(flagValue("blank"), 10) || 0;
 const RECV_WASM = flagValue("recv-wasm");
 const RECEIVER_URL = process.env.RECEIVER_URL || BASE + "/receive/" + METHOD + "?test=1" + (RECV_WASM ? "&wasm=" + RECV_WASM : "");
 const OLD_RECEIVER = !!process.env.RECEIVER_URL;
@@ -176,7 +179,19 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
       " ms, late ticks " + ss.late_ticks);
 
     // Fake camera: setup QR for ~2 s, then the data frames.
-    const parts = [...Array(60).fill(setupJpeg), ...frames];
+    // --blank: white frames of the same size, after the setup QR
+    const blankJpeg = BLANK
+      ? await snd.cdp.evaluate(`new Promise((done) => {
+          const im = new Image();
+          im.onload = () => {
+            const t = document.createElement("canvas"); t.width = im.width; t.height = im.height;
+            const c = t.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, t.width, t.height);
+            done(t.toDataURL("image/jpeg", 0.92));
+          };
+          im.src = ${JSON.stringify(setupJpeg)};
+        })`)
+      : null;
+    const parts = [...Array(60).fill(setupJpeg), ...Array(BLANK).fill(blankJpeg), ...frames];
     const mjpeg = path.join(TMP, "camera.mjpeg");
     fs.writeFileSync(mjpeg, dataUrlsToMjpeg(parts));
 
@@ -187,6 +202,16 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
     if (METHOD === "c") await rcv.cdp.evaluate(`document.getElementById("split-select").value = ${JSON.stringify(SPLIT)}`);
     if (METHOD === "c" && DIVIDER) await rcv.cdp.evaluate(`document.getElementById("divider-select").value = ${JSON.stringify(DIVIDER)}`);
     await rcv.cdp.evaluate(`document.getElementById("start-btn").click()`);
+    // scan-mode border colours, in the order they show (scan.js: body.dataset.scanBorder)
+    const borders = [];
+    let polling = true;
+    const poll = (async () => {
+      while (polling) {
+        const b = await rcv.cdp.evaluate(`document.body.dataset.scanBorder || ""`);
+        if (b && b !== borders[borders.length - 1]) borders.push(b);
+        await sleep(100);
+      }
+    })();
     await waitFor(
       rcv.cdp,
       `!document.getElementById("status-complete").classList.contains("hidden") ||
@@ -195,6 +220,8 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
       "receiver to finish"
     );
     await sleep(1500); // let it post + fetch the sender's numbers
+    polling = false;
+    await poll;
     const out = await rcv.cdp.evaluate(`({
       done: !document.getElementById("status-complete").classList.contains("hidden"),
       sha: (document.getElementById("complete-sha") || {}).textContent,
@@ -228,6 +255,16 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
       const splitOk = got.startsWith(want);
       console.log("  split check: want " + want + ", got " + (got || "none") + (splitOk ? " ✓" : " ✗"));
       ok = ok && splitOk;
+    }
+    // scan-mode border: with --blank, red (no code) must come before green (reading), ending done
+    const seq = borders.join(" → ") || "none";
+    if (BLANK) {
+      const red = borders.indexOf("red"), green = borders.indexOf("green", red + 1);
+      const borderOk = red >= 0 && green > red && borders[borders.length - 1] === "done";
+      console.log("  scan border: " + seq + (borderOk ? " ✓" : " ✗ (want red, then green, then done)"));
+      ok = ok && borderOk;
+    } else {
+      console.log("  scan border: " + seq);
     }
     console.log(ok ? "\nE2E PASS (SHA-256 OK, sender + receiver results joined under run " + run + ")" : "\nE2E FAIL");
     process.exitCode = ok ? 0 : 1;

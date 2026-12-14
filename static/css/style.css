@@ -1084,9 +1084,9 @@ body.scan-on .receive-status {
 body.scan-on .scan-top {
   display: block;
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
+  top: 12px; /* inside the scan border */
+  left: 12px;
+  right: 12px;
   z-index: 3;
   padding: 0.3rem 3.4rem 0.3rem 0.6rem;
   background: rgba(0, 0, 0, 0.55);
@@ -1102,8 +1102,8 @@ body.scan-on .scan-top {
 body.scan-on .scan-close {
   display: block;
   position: absolute;
-  top: 0.35rem;
-  right: 0.5rem;
+  top: calc(12px + 0.3rem);
+  right: calc(12px + 0.4rem);
   z-index: 4;
   width: 2.6rem;
   height: 2.6rem;
@@ -1117,8 +1117,46 @@ body.scan-on .scan-close {
 }
 
 body.scan-on .camera-overlay p {
-  margin-bottom: 1.5rem; /* no buttons below in scan mode */
+  margin-bottom: 4rem; /* above the status word */
 }
+
+/* Scan mode border: green = reading, yellow = code found but no data, red = no code */
+.scan-border,
+.scan-word {
+  display: none;
+}
+
+body.scan-on .scan-border[data-colour]:not([data-colour=""]) {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-width: 12px;
+  border-style: solid;
+  pointer-events: none;
+}
+
+body.scan-on .scan-word:not(:empty) {
+  display: block;
+  position: absolute;
+  left: 50%;
+  bottom: 1.1rem;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 0.25rem 0.9rem;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 1.05rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+body.scan-on .scan-border[data-colour="green"] { border-color: #22c55e; }
+body.scan-on .scan-border[data-colour="yellow"] { border-color: #facc15; }
+body.scan-on .scan-border[data-colour="red"] { border-color: #ef4444; }
+.scan-word[data-colour="green"] { background: #22c55e; color: #052e16; }
+.scan-word[data-colour="yellow"] { background: #facc15; color: #422006; }
+.scan-word[data-colour="red"] { background: #ef4444; color: #fff; }
 
 .lab-form {
   display: inline-flex;

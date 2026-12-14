@@ -270,16 +270,19 @@ var CimbarRecvPage = (function () {
       if (data.failed_extract) diag.failedExtract++;
       else if (data.nodata) diag.noData++;
       else diag.errors++;
+      meter.look(data.failed_extract ? "none" : "found");
       meter.frame({ units: 0 });
       return;
     }
     const buff = data.buff;
     if (buff.length === 0) {
       diag.noData++;
+      meter.look("found");
       meter.frame({ units: 0 });
       return;
     }
     diag.decoded++;
+    meter.look("data");
     if (code) {
       code.ok++;
       code.lastOk = performance.now();

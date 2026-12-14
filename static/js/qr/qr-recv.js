@@ -190,6 +190,7 @@
     let units = 0;
     let useful = 0;
     let bytes = 0;
+    const invalidBefore = diag.invalid;
     for (let i = 0; i < list.length; i++) {
       const r = handleQR(list[i], masks[i]);
       if (r) {
@@ -198,6 +199,11 @@
         if (r.useful) useful++;
       }
     }
+    // scan-mode border: data QRs read / QRs seen but not valid / no QR at all
+    // (a frame with only the setup QR says nothing)
+    if (units > 0) meter.look("data");
+    else if (diag.invalid > invalidBefore) meter.look("found");
+    else if (list.length === 0) meter.look("none");
     meter.frame({ units, useful, bytes });
     if (decoder) meter.progress(decoder.solvedCount / decoder.k);
     if (decoder && decoder.done) finalizeTransfer();
