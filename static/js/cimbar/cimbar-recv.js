@@ -15,6 +15,8 @@
  *                camera frame (VideoFrame visibleRect / createImageBitmap rectangle), and the
  *                tag comes back with the worker's reply. Crops are always copied as RGBA.
  *                Workers are started with the page's WASM build choice (builds.js, ?wasm=ours).
+ *                tap(fn): fn sees each worker message before it is sent (framesave.js copies
+ *                some frames for offline tests); a non-zero id it returns goes into the tag.
  * WASM calls and buffer handling are unchanged.
  */
 var CimbarSink = function () {
@@ -139,6 +141,7 @@ var CimbarFrames = function () {
   var _onReady = undefined;
   var _ready = 0;
   var _stalled = 0;
+  var _tap = undefined;
 
   function on_frame_vf(now, crop) {
     let vf = undefined;
@@ -218,6 +221,10 @@ var CimbarFrames = function () {
       _mode = modeVal;
     },
 
+    tap: function (fn) {
+      _tap = fn;
+    },
+
     stats: function () {
       return { workers: _workers.length, inFlight: _framesInFlight, stalled: _stalled, videoFrame: _useVideoFrame };
     },
@@ -255,6 +262,10 @@ var CimbarFrames = function () {
       if (!workerMsg) return false;
       workerMsg.mode = _mode;
       workerMsg.tag = tag;
+      if (_tap) {
+        const saveId = _tap(workerMsg);
+        if (saveId) workerMsg.tag = Object.assign({}, tag, { saveId: saveId });
+      }
 
       _framesInFlight += 1;
       try {

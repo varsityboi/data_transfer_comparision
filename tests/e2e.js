@@ -23,6 +23,8 @@
  *          --gap=0..30: method C sender gap between the codes, % of code width (default: the page's 10)
  *          --blank=N: N white camera frames (no code) between the setup QR and the data; the test then
  *            checks that the scan-mode border went red, then green, then done
+ *          --save-frames: cimbar methods, tick "Save frames" on the receiver, download the file at the
+ *            end and check it (frame count, kinds, sizes)
  *          --send-wasm=ours / --recv-wasm=ours: cimbar methods, use our own WASM build on the sender /
  *            receiver page instead of the official v0.6.9 release (?wasm=ours)
  * Old-receiver check for method A (protocol v3): run the OLD project's app on port 5001, then
@@ -30,6 +32,7 @@
  * Note: a fake camera plays frames back cleanly, so this checks the code path, not real speed.
  */
 const fs = require("fs");
+const zlib = require("zlib");
 const os = require("os");
 const path = require("path");
 const { sleep, launch, waitFor, fetchArray, dataUrlsToMjpeg, fakeCameraArgs } = require("./chrome");
@@ -55,6 +58,7 @@ const TURN = PORTRAIT
 const flagValue = (name) => (process.argv.slice(2).find((f) => f.startsWith("--" + name + "=")) || "").slice(name.length + 3);
 const SEND_WASM = flagValue("send-wasm");
 const BLANK = parseInt(flagValue("blank"), 10) || 0;
+const SAVE_FRAMES = FLAGS.includes("--save-frames");
 const RECV_WASM = flagValue("recv-wasm");
 const RECEIVER_URL = process.env.RECEIVER_URL || BASE + "/receive/" + METHOD + "?test=1" + (RECV_WASM ? "&wasm=" + RECV_WASM : "");
 const OLD_RECEIVER = !!process.env.RECEIVER_URL;
@@ -201,6 +205,7 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
     await sleep(1500); // let the WASM / workers load
     if (METHOD === "c") await rcv.cdp.evaluate(`document.getElementById("split-select").value = ${JSON.stringify(SPLIT)}`);
     if (METHOD === "c" && DIVIDER) await rcv.cdp.evaluate(`document.getElementById("divider-select").value = ${JSON.stringify(DIVIDER)}`);
+    if (SAVE_FRAMES) await rcv.cdp.evaluate(`document.getElementById("save-frames").checked = true`);
     await rcv.cdp.evaluate(`document.getElementById("start-btn").click()`);
     // scan-mode border colours, in the order they show (scan.js: body.dataset.scanBorder)
     const borders = [];
@@ -222,6 +227,8 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
     await sleep(1500); // let it post + fetch the sender's numbers
     polling = false;
     await poll;
+    let framesOk = true;
+    if (SAVE_FRAMES) framesOk = await checkSavedFrames(rcv.cdp);
     const out = await rcv.cdp.evaluate(`({
       done: !document.getElementById("status-complete").classList.contains("hidden"),
       sha: (document.getElementById("complete-sha") || {}).textContent,
@@ -266,6 +273,7 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
     } else {
       console.log("  scan border: " + seq);
     }
+    ok = ok && framesOk;
     console.log(ok ? "\nE2E PASS (SHA-256 OK, sender + receiver results joined under run " + run + ")" : "\nE2E FAIL");
     process.exitCode = ok ? 0 : 1;
   } finally {
@@ -280,3 +288,39 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
   console.error(e.message || e);
   process.exit(1);
 });
+
+// --save-frames: press "Download frames", read the file (gzip or not) and check its header and sizes.
+async function checkSavedFrames(cdp) {
+  const dir = path.join(TMP, "downloads");
+  fs.mkdirSync(dir, { recursive: true });
+  await cdp.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dir });
+  await cdp.evaluate(`document.getElementById("frames-btn").click()`);
+  let file = null;
+  for (let i = 0; i < 100 && !file; i++) {
+    await sleep(200);
+    file = fs.readdirSync(dir).find((f) => f.startsWith("frames-") && !f.endsWith(".crdownload")) || null;
+  }
+  if (!file) {
+    console.log("  saved frames: no file downloaded ✗");
+    return false;
+  }
+  let buf = fs.readFileSync(path.join(dir, file));
+  if (file.endsWith(".gz")) buf = zlib.gunzipSync(buf);
+  const magic = "CIMBARFRAMES1\n";
+  const hlen = buf.readUInt32LE(magic.length);
+  const head = JSON.parse(buf.subarray(magic.length + 4, magic.length + 4 + hlen).toString("utf8"));
+  const body = magic.length + 4 + hlen;
+  const kinds = {};
+  let sizesOk = buf.slice(0, magic.length).toString() === magic;
+  for (const f of head.frames) {
+    kinds[f.kind] = (kinds[f.kind] || 0) + 1;
+    const want = f.format === "RGBA" ? f.width * f.height * 4 : f.width * f.height * 1.5;
+    if (f.size !== want || body + f.offset + f.size > buf.length) sizesOk = false;
+  }
+  const ok = head.frames.length > 0 && sizesOk && !!head.info.run;
+  const sizeMB = (fs.statSync(path.join(dir, file)).size / 1048576).toFixed(1);
+  console.log("  saved frames: " + file + " (" + sizeMB + " MB), " + head.frames.length + " frames: " +
+    Object.entries(kinds).map(([k, n]) => n + " " + k).join(", ") + ", formats " +
+    [...new Set(head.frames.map((f) => f.format + " " + f.width + "x" + f.height))].join(" / ") + (ok ? " ✓" : " ✗"));
+  return ok;
+}

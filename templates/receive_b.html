@@ -37,8 +37,12 @@
         </select>
       </label>
       {% endif %}
+      <label class="zoom-label" title="Keep about 20 real camera frames, exactly as the decoder got them, to download for offline tests">
+        <input type="checkbox" id="save-frames"> Save frames
+      </label>
       <button id="start-btn" class="btn btn-primary">Start camera</button>
       <button id="stop-btn" class="btn btn-secondary hidden">Stop</button>
+      <button id="frames-btn" class="btn btn-secondary hidden">Download frames</button>
     </div>
   </div>
 
@@ -115,6 +119,7 @@
 <script src="{{ url_for('static', filename='js/setupqr.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cimbar/builds.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cimbar/cimbar-recv.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cimbar/framesave.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cimbar/grid-regions.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cimbar/cimbar-recv-page.js') }}"></script>
 <script>

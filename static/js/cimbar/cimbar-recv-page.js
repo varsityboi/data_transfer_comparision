@@ -35,6 +35,8 @@ var CimbarRecvPage = (function () {
   const retryBtn = $("retry-btn");
   const downloadBtn = $("download-btn");
   const resetBtn = $("reset-btn");
+  const saveFrames = $("save-frames");
+  const framesBtn = $("frames-btn");
   const copyStatsBtn = $("copy-stats-btn");
   const statusIdle = $("status-idle");
   const statusActive = $("status-active");
@@ -114,6 +116,8 @@ var CimbarRecvPage = (function () {
     recvProgressFill.style.width = "0%";
     recvProgressText.textContent = "—";
     CimbarFrames.setMode(0);
+    FrameSaver.reset(saveFrames.checked);
+    framesBtn.classList.add("hidden");
     showSection(statusIdle);
   }
 
@@ -133,6 +137,12 @@ var CimbarRecvPage = (function () {
 
   function updateExtras() {
     dividerStats();
+    if (saveFrames.checked) {
+      meter.extra("Saved frames", FrameSaver.summary() + " (of " + FrameSaver.QUOTA.data + " / " + FrameSaver.QUOTA.found + " / " + FrameSaver.QUOTA.none + ")");
+      const n = FrameSaver.size();
+      if (n > 0 && framesBtn.classList.contains("hidden")) framesBtn.classList.remove("hidden");
+      if (n > 0 && !framesBtn.disabled && !framesBtn.textContent.startsWith("Downloaded")) framesBtn.textContent = "Download frames (" + n + ")";
+    }
     const st = CimbarFrames.stats();
     const n = diag.frames || 1;
     meter.extra("Frame results", diag.decoded + " decoded · " + diag.failedExtract + " not found · " +
@@ -223,6 +233,8 @@ var CimbarRecvPage = (function () {
     });
     meter.extra("cimbar mode", s.mode + " (" + s.mode_val + ")");
     meter.extra("cimbar WASM", CimbarBuilds.build.name);
+    FrameSaver.setInfo({ run: s.run, method: METHOD, mode: s.mode, mode_val: s.mode_val, grid: s.grid || "1x1",
+      file: s.file, build: CimbarBuilds.build.name, camera: meter.state.camera, user_agent: navigator.userAgent });
     recvFilename.textContent = s.file + " · run " + s.run;
     recvStatusMsg.textContent = "Setup read ✓ Now press Start on the sender.";
     overlayText.textContent = "Setup read ✓ press Start on the sender";
@@ -260,6 +272,7 @@ var CimbarRecvPage = (function () {
   // ---- cimbar results ----
 
   function onWorkerResult(wid, data) {
+    FrameSaver.result(data); // "Save frames": keep this frame's copy if its kind is still wanted
     if (finishing || !setup) return;
     diag.frames++;
     diag.ms += data.ms || 0;
@@ -534,6 +547,7 @@ var CimbarRecvPage = (function () {
       initQrWorker();
       if (!workersReady) {
         CimbarFrames.init(video, onWorkerResult, (n) => (workersReady = n));
+        CimbarFrames.tap((msg) => FrameSaver.tap(msg));
       }
       const cam = await Camera.open({ zoom: parseFloat(zoomSelect.value) });
       stream = cam.stream;
@@ -553,6 +567,7 @@ var CimbarRecvPage = (function () {
       startBtn.classList.add("hidden");
       stopBtn.classList.remove("hidden");
       zoomSelect.disabled = true;
+      saveFrames.disabled = true;
       if (splitSelect) splitSelect.disabled = true;
       if (dividerSelect) dividerSelect.disabled = true;
       showSection(statusActive);
@@ -590,6 +605,7 @@ var CimbarRecvPage = (function () {
     startBtn.classList.remove("hidden");
     stopBtn.classList.add("hidden");
     zoomSelect.disabled = false;
+    saveFrames.disabled = false;
     if (splitSelect) splitSelect.disabled = false;
     if (dividerSelect) dividerSelect.disabled = false;
   }
@@ -605,6 +621,16 @@ var CimbarRecvPage = (function () {
     resetState();
   });
   retryBtn.addEventListener("click", freshPage);
+  framesBtn.addEventListener("click", async () => {
+    const name = "frames-" + (setup ? setup.run : "norun") + "-" + METHOD.toLowerCase() + ".cimbarframes";
+    framesBtn.disabled = true;
+    try {
+      const size = await FrameSaver.download(name);
+      framesBtn.textContent = "Downloaded (" + Meter.formatSize(size) + ")";
+    } finally {
+      framesBtn.disabled = false;
+    }
+  });
   resetBtn.addEventListener("click", freshPage);
   copyStatsBtn.addEventListener("click", copyStats);
   downloadBtn.addEventListener("click", () => {
