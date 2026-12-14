@@ -221,6 +221,7 @@ var CimbarRecvPage = (function () {
       expectedSha: known ? known.sha256 : s.sha256,
     });
     meter.extra("cimbar mode", s.mode + " (" + s.mode_val + ")");
+    meter.extra("cimbar WASM", CimbarBuilds.build.name);
     recvFilename.textContent = s.file + " · run " + s.run;
     recvStatusMsg.textContent = "Setup read ✓ Now press Start on the sender.";
     overlayText.textContent = "Setup read ✓ press Start on the sender";

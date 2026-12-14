@@ -42,6 +42,7 @@
 <script src="{{ url_for('static', filename='js/setupqr.js') }}"></script>
 <script src="{{ url_for('static', filename='js/runcode.js') }}"></script>
 <script src="{{ url_for('static', filename='js/sendmeter.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cimbar/builds.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cimbar/cimbar-send.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cimbar/cimbar-send-page.js') }}"></script>
 <script>
@@ -55,5 +56,5 @@
     if (!t.getContext("webgl2") && !t.getContext("webgl")) CimbarSendPage.webglMissing();
   })();
 </script>
-<script src="{{ url_for('static', filename='vendor/cimbar/v0.6.9/cimbar_js.2026-11-18T0531.js') }}"></script>
+<script>CimbarBuilds.load(); // the official v0.6.9 WASM, or ours with ?wasm=ours</script>
 {% endblock %}

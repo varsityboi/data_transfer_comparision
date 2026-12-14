@@ -2,14 +2,16 @@
 /*
  * MODIFIED copy of libcimbar web/recv-worker.js (v0.6.9, https://github.com/sz3/libcimbar).
  * Changes from upstream:
- *  - Module.locateFile + importScripts point at our vendored release files
+ *  - Module.locateFile + importScripts point at our vendored files (official release, or our build
+ *    with ?wasm=ours on this worker's URL, see builds.js)
  *  - every reply also carries `ms` (time spent in this frame) for the speed meter
  *  - every reply echoes the `tag` it was sent with (method C: which camera region)
  * Decoding (format handling, _cimbard_configure_decode, _cimbard_scan_extract_decode,
  * buffers, result codes) is unchanged.
  */
-const CIMBAR_DIR = "/static/vendor/cimbar/v0.6.9/";
-const CIMBAR_JS = "cimbar_js.2026-11-18T0531.js";
+importScripts("/static/js/cimbar/builds.js");
+const CIMBAR_DIR = CimbarBuilds.build.dir;
+const CIMBAR_JS = CimbarBuilds.build.js;
 
 let _wasmInitialized = false;
 let _buffs = {};

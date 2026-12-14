@@ -16,8 +16,10 @@
  */
 "use strict";
 
-const CIMBAR_DIR = "/static/vendor/cimbar/v0.6.9/";
-const CIMBAR_JS = "cimbar_js.2026-11-18T0531.js";
+// the official v0.6.9 WASM, or our build with ?wasm=ours on this worker's URL (builds.js)
+importScripts("/static/js/cimbar/builds.js");
+const CIMBAR_DIR = CimbarBuilds.build.dir;
+const CIMBAR_JS = CimbarBuilds.build.js;
 
 // polyfill
 if (typeof window === 'undefined') {

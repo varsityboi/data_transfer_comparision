@@ -20,6 +20,8 @@
  *          --shift=N: method C, codes shown at 80% size and moved N% of the frame width to the right
  *            (a hand that drifted), e.g. --shift=10
  *          --gap=0..30: method C sender gap between the codes, % of code width (default: the page's 10)
+ *          --send-wasm=ours / --recv-wasm=ours: cimbar methods, use our own WASM build on the sender /
+ *            receiver page instead of the official v0.6.9 release (?wasm=ours)
  * Old-receiver check for method A (protocol v3): run the OLD project's app on port 5001, then
  *        $env:RECEIVER_URL = "http://127.0.0.1:5001/receive"; node tests\e2e.js a
  * Note: a fake camera plays frames back cleanly, so this checks the code path, not real speed.
@@ -47,7 +49,10 @@ const TURN = PORTRAIT
        const g = r.getContext("2d"); g.translate(1080, 0); g.rotate(Math.PI / 2); g.drawImage(t, 0, 0); return r; })()`
   : `t`;
 // ?test=1 marks the saved results as a test run (hidden on the compare page).
-const RECEIVER_URL = process.env.RECEIVER_URL || BASE + "/receive/" + METHOD + "?test=1";
+const flagValue = (name) => (process.argv.slice(2).find((f) => f.startsWith("--" + name + "=")) || "").slice(name.length + 3);
+const SEND_WASM = flagValue("send-wasm");
+const RECV_WASM = flagValue("recv-wasm");
+const RECEIVER_URL = process.env.RECEIVER_URL || BASE + "/receive/" + METHOD + "?test=1" + (RECV_WASM ? "&wasm=" + RECV_WASM : "");
 const OLD_RECEIVER = !!process.env.RECEIVER_URL;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-" + METHOD + "-"));
 const FILE_SIZES = { "rand-64k.bin": 65536, "rand-256k.bin": 262144, "rand-1m.bin": 1048576 };
@@ -143,7 +148,7 @@ const SENDERS = {
   const snd = await launch(9333, TMP);
   let rcv = null;
   try {
-    await snd.cdp.goto(BASE + "/send/" + METHOD + "?test=1");
+    await snd.cdp.goto(BASE + "/send/" + METHOD + "?test=1" + (SEND_WASM ? "&wasm=" + SEND_WASM : ""));
     await waitFor(snd.cdp, S.ready, 30000, "sender page to load");
     await snd.cdp.evaluate(`
       document.getElementById("file-select").value = ${JSON.stringify(FILE)};
@@ -205,6 +210,14 @@ const SENDERS = {
     }
     const both = await (await fetch(BASE + "/api/results/" + run)).json();
     let ok = out.sha === "PASS" && both.receiver && both.receiver.sha_ok === true && both.sender;
+    if (METHOD !== "a") {
+      // each page records the cimbar WASM build it really loaded: it must be the one asked for
+      const name = (w) => (w === "ours" ? "our build of v0.6.9" : "official v0.6.9");
+      const sentWith = (both.sender.settings || {}).wasm, readWith = (both.receiver.extras || {})["cimbar WASM"];
+      const wasmOk = sentWith === name(SEND_WASM) && readWith === name(RECV_WASM);
+      console.log("  WASM check: sender " + sentWith + ", receiver " + readWith + (wasmOk ? " ✓" : " ✗ (expected " + name(SEND_WASM) + " / " + name(RECV_WASM) + ")"));
+      ok = ok && wasmOk;
+    }
     if (METHOD === "c") {
       // the split in use must match how the codes sit in the camera frame
       const want = PORTRAIT ? "top / bottom" : "left / right";

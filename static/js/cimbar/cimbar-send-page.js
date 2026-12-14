@@ -154,6 +154,7 @@ var CimbarSendPage = (function () {
           grid: "1x1",
           fps,
           canvas: canvas.width + "x" + canvas.height,
+          wasm: CimbarBuilds.build.name,
         },
       });
       nextReady = false;

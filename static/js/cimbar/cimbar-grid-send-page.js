@@ -99,7 +99,7 @@
   function startWorkers() {
     return waitForAll(() => {
       for (let i = 0; i < CODES; i++) {
-        const w = new Worker("/static/js/cimbar/cimbar-send-worker.js");
+        const w = new Worker(CimbarBuilds.worker("/static/js/cimbar/cimbar-send-worker.js")); // same WASM build as the page
         w.onmessage = (e) => onWorkerMessage(i, e.data);
         w.onerror = (e) => fail("worker " + (i + 1) + ": " + (e.message || "could not load"));
         workers.push(w);
@@ -251,6 +251,7 @@
           gap_pct: gapPct,
           gap_px: gap,
           canvas: grid.width + "x" + grid.height,
+          wasm: CimbarBuilds.build.name,
         },
       });
       buildNext(); // first frame of every code ready for the first paint

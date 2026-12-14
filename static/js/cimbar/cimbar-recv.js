@@ -14,6 +14,7 @@
  *                Added for method C: on_frame(now, crop, tag) can send just one region of the
  *                camera frame (VideoFrame visibleRect / createImageBitmap rectangle), and the
  *                tag comes back with the worker's reply. Crops are always copied as RGBA.
+ *                Workers are started with the page's WASM build choice (builds.js, ?wasm=ours).
  * WASM calls and buffer handling are unchanged.
  */
 var CimbarSink = function () {
@@ -187,7 +188,7 @@ var CimbarFrames = function () {
       num_workers = Math.floor(num_workers);
       CimbarFrames.terminate();
       for (let i = 0; i < num_workers; i++) {
-        const w = new Worker('/static/js/cimbar/cimbar-recv-worker.js');
+        const w = new Worker(CimbarBuilds.worker('/static/js/cimbar/cimbar-recv-worker.js')); // same WASM build as the page
         w.onmessage = (event) => {
           const data = event.data;
           if (data.type == 'startWasm') {
