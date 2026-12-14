@@ -17,6 +17,8 @@
   const startBtn = $("start-btn");
   const stopBtn = $("stop-btn");
   const zoomSelect = $("zoom-select");
+  const camFps = $("cam-fps-select"); // camera fps asked for: 15 (like upstream) or 30
+  const camPick = $("cam-pick-select"); // facingMode "environment" (like upstream) or probe every camera
   const downloadBtn = $("download-btn");
   const resetBtn = $("reset-btn");
   const retryBtn = $("retry-btn");
@@ -328,7 +330,7 @@
       resetState();
       if (!useWorkers) throw new Error("This browser lacks Web Workers / OffscreenCanvas.");
       initPool();
-      const cam = await Camera.open({ zoom: parseFloat(zoomSelect.value) });
+      const cam = await Camera.open({ zoom: parseFloat(zoomSelect.value), fps: parseInt(camFps.value, 10), pick: camPick.value });
       stream = cam.stream;
       video.srcObject = stream;
       const applyAspect = () => {
@@ -345,7 +347,7 @@
       overlay.classList.remove("hidden");
       startBtn.classList.add("hidden");
       stopBtn.classList.remove("hidden");
-      zoomSelect.disabled = true;
+      zoomSelect.disabled = camFps.disabled = camPick.disabled = true;
       showSection(statusActive);
       liveTimer = setInterval(() => {
         renderLive();
@@ -377,7 +379,7 @@
     overlay.classList.add("hidden");
     startBtn.classList.remove("hidden");
     stopBtn.classList.add("hidden");
-    zoomSelect.disabled = false;
+    zoomSelect.disabled = camFps.disabled = camPick.disabled = false;
   }
 
   startBtn.addEventListener("click", startCamera);

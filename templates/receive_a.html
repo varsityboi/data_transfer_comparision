@@ -21,6 +21,18 @@
           <option value="2">2×</option>
         </select>
       </label>
+      <label class="zoom-label">Camera fps
+        <select id="cam-fps-select">
+          <option value="15" selected>15</option>
+          <option value="30">30</option>
+        </select>
+      </label>
+      <label class="zoom-label">Pick camera
+        <select id="cam-pick-select">
+          <option value="environment" selected>Rear (facingMode)</option>
+          <option value="best">Best of all (probe)</option>
+        </select>
+      </label>
       <button id="start-btn" class="btn btn-primary">Start camera</button>
       <button id="stop-btn" class="btn btn-secondary hidden">Stop</button>
     </div>

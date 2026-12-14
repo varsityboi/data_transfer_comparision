@@ -244,6 +244,8 @@ const Meter = (() => {
     let t = c.width + "×" + c.height + " @ " + (c.fps ? Math.round(c.fps) : "?") + " fps";
     if (measured) t += " (measured " + Number(measured).toFixed(1) + ")";
     if (c.zoom && c.zoom !== 1) t += " · zoom " + Number(c.zoom).toFixed(1) + "×";
+    if (c.focusMode) t += " · focus " + c.focusMode + " · exposure " + c.exposureMode;
+    if (c.label) t += " · " + c.label + (c.pick === "best" ? " (best of all)" : " (facingMode)");
     return t;
   }
 

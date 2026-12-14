@@ -62,6 +62,9 @@ const flagValue = (name) => (process.argv.slice(2).find((f) => f.startsWith("--"
 const SEND_WASM = flagValue("send-wasm");
 const BLANK = parseInt(flagValue("blank"), 10) || 0;
 const SAVE_FRAMES = FLAGS.includes("--save-frames");
+// --cam-fps=15|30, --cam-pick=environment|best: the receiver's camera settings
+const CAM_FPS = flagValue("cam-fps");
+const CAM_PICK = flagValue("cam-pick");
 // --own-file=path: send a real file through "Your own file…" instead of a test file
 const OWN_FILE = flagValue("own-file") ? path.resolve(flagValue("own-file")) : "";
 const fileSize = (f) => (OWN_FILE ? require("fs").statSync(OWN_FILE).size : FILE_SIZES[f]);
@@ -231,6 +234,8 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
     if (METHOD === "c") await rcv.cdp.evaluate(`document.getElementById("split-select").value = ${JSON.stringify(SPLIT)}`);
     if (METHOD === "c" && DIVIDER) await rcv.cdp.evaluate(`document.getElementById("divider-select").value = ${JSON.stringify(DIVIDER)}`);
     if (SAVE_FRAMES) await rcv.cdp.evaluate(`document.getElementById("save-frames").checked = true`);
+    if (CAM_FPS) await rcv.cdp.evaluate(`document.getElementById("cam-fps-select").value = ${JSON.stringify(CAM_FPS)}`);
+    if (CAM_PICK) await rcv.cdp.evaluate(`document.getElementById("cam-pick-select").value = ${JSON.stringify(CAM_PICK)}`);
     await rcv.cdp.evaluate(`document.getElementById("start-btn").click()`);
     // scan-mode border colours, in the order they show (scan.js: body.dataset.scanBorder)
     const borders = [];

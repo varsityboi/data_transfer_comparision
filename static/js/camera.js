@@ -1,12 +1,15 @@
 /**
  * Shared camera setup: every method asks for the SAME camera (decision 5).
  *
- * Camera picking (best rear camera) comes from the old receiver (receive.js).
- * The request is fixed: 1920x1080 at 30 fps, as "ideal" values. The phone may give
- * something else; what it really gave is returned and goes into the stats.
+ * The request follows upstream libcimbar's web receiver (recv.js): 1920x1080 ideal (720 min),
+ * aspect ratio matching the screen orientation, focus and exposure "continuous", 15 fps ideal.
+ * Settings per run: fps (15 or 30) and how the camera is picked:
+ *   "environment"  plain facingMode "environment", like upstream (default)
+ *   "best"         probe every camera and take the best rear one (from the old receiver, receive.js)
+ * The phone may give something else; what it really gave (track.getSettings()) goes into the stats.
  */
 const Camera = (() => {
-  const REQUEST = { width: 1920, height: 1080, fps: 30 };
+  const REQUEST = { width: 1920, height: 1080, fps: 15 };
   const REAR_LABEL_HINTS = ["back", "rear", "environment", "rück", "arrière", "后置", "外置"];
   const FRONT_LABEL_HINTS = ["front", "user", "face", "selfie", "facetime", "前置"];
 
@@ -74,45 +77,85 @@ const Camera = (() => {
     }
   }
 
+  // Upstream puts focusMode / exposureMode in the getUserMedia request. Some browsers only act
+  // on them through applyConstraints, so ask again there when the camera says it can.
+  async function applyContinuous(track) {
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    for (const key of ["focusMode", "exposureMode"]) {
+      const can = [].concat(caps[key] || []);
+      const set = track.getSettings ? track.getSettings() : {};
+      if (can.indexOf("continuous") >= 0 && set[key] !== "continuous") {
+        try {
+          await track.applyConstraints({ advanced: [{ [key]: "continuous" }] });
+        } catch (e) {
+          /* keep what the camera chose */
+        }
+      }
+    }
+  }
+
   /**
-   * Open the camera. opts: { zoom }.
-   * Returns { stream, info: { requested, width, height, fps, zoom, label } }.
+   * Open the camera. opts: { zoom, fps (15 | 30), pick ("environment" | "best") }.
+   * Returns { stream, info: { requested, pick, width, height, fps, zoom, label, focusMode,
+   *   exposureMode, aspect } }.
    */
   async function open(opts = {}) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error("No camera API here. The page must be opened over HTTPS.");
     }
-    // Ask once so device labels become visible, then pick the best rear camera.
-    let boot = null;
-    try {
-      boot = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
-    } catch (e) {
-      boot = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-    }
-    boot.getTracks().forEach((t) => t.stop());
+    const fps = opts.fps === 30 ? 30 : 15;
+    const pick = opts.pick === "best" ? "best" : "environment";
+    const landscape = matchMedia("all and (orientation: landscape)").matches;
 
-    const best = await pickBestCamera();
-    const where = best && best.deviceId ? { deviceId: { exact: best.deviceId } } : { facingMode: { ideal: "environment" } };
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: Object.assign({}, where, {
-        width: { ideal: REQUEST.width },
-        height: { ideal: REQUEST.height },
-        frameRate: { ideal: REQUEST.fps },
-      }),
+    let where = { facingMode: "environment" };
+    let best = null;
+    if (pick === "best") {
+      // Ask once so device labels become visible, then probe every camera for the best rear one.
+      let boot = null;
+      try {
+        boot = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      } catch (e) {
+        boot = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      boot.getTracks().forEach((t) => t.stop());
+      best = await pickBestCamera();
+      if (best && best.deviceId) where = { deviceId: { exact: best.deviceId } };
+    }
+    const video = Object.assign({}, where, {
+      width: { min: 720, ideal: REQUEST.width },
+      height: { min: 720, ideal: REQUEST.height },
+      aspectRatio: landscape ? 16 / 9 : 9 / 16,
+      exposureMode: "continuous",
+      focusMode: "continuous",
+      frameRate: { ideal: fps },
     });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
+    } catch (e) {
+      // a camera below 720 px: drop the minimums rather than fail
+      if (e.name !== "OverconstrainedError") throw e;
+      video.width = { ideal: REQUEST.width };
+      video.height = { ideal: REQUEST.height };
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
+    }
     const track = stream.getVideoTracks()[0];
+    await applyContinuous(track);
     const zoom = await applyZoom(track, opts.zoom || 1);
     const set = track.getSettings ? track.getSettings() : {};
     return {
       stream,
       info: {
-        requested: REQUEST.width + "x" + REQUEST.height + " @ " + REQUEST.fps + " fps",
+        requested: REQUEST.width + "x" + REQUEST.height + " (" + (landscape ? "16:9" : "9:16") + ") @ " + fps + " fps",
+        pick,
         width: set.width || 0,
         height: set.height || 0,
         fps: set.frameRate || 0,
         zoom,
         label: track.label || (best && best.label) || "",
+        focusMode: set.focusMode || "not reported",
+        exposureMode: set.exposureMode || "not reported",
+        aspect: set.aspectRatio ? Number(set.aspectRatio).toFixed(3) : null,
       },
     };
   }
