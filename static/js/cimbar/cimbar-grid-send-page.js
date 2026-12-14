@@ -45,6 +45,11 @@
   let showingSetup = false;
   let running = false;
   let nextDue = 0;
+  // After Start, and after Fullscreen on / off while sending, the first frame stays up for
+  // HOLD_MS (upstream main.js pauses the same way) so the phone camera can focus.
+  const HOLD_MS = 1000;
+  let hold = false;
+  let holds = 0;
   let liveTimer = null;
   let wakeLock = null;
 
@@ -184,6 +189,12 @@
     paintGrid();
     meter.frameShown(ts);
     nextDue = nextDue && ts - nextDue < interval ? nextDue + interval : ts + interval;
+    if (hold) {
+      // as upstream: keep this frame up for HOLD_MS, so the phone can focus on it
+      nextDue = ts + HOLD_MS;
+      hold = false;
+      holds++;
+    }
     buildNext();
   }
 
@@ -254,6 +265,10 @@
         run,
         method: "C",
         settings: {
+          hold_ms: HOLD_MS,
+          get holds() {
+            return holds;
+          },
           file: name,
           file_size: bytes.length,
           mode,
@@ -288,6 +303,8 @@
     if (running) return;
     running = true;
     nextDue = 0;
+    hold = true;
+    holds = 0;
     meter.start();
     showSetup(false);
     startBtn.classList.add("hidden");
@@ -331,6 +348,9 @@
     else document.documentElement.requestFullscreen().catch(() => {});
   });
 
+  document.addEventListener("fullscreenchange", () => {
+    if (running) hold = true;
+  });
   window.addEventListener("resize", () => {
     if (!stage.classList.contains("hidden")) scaleCanvas();
   });

@@ -50,6 +50,10 @@ var CimbarSendPage = (function () {
   let setupBytes = null;
   let showingSetup = false;
   let shownPct = 0; // code size on screen, % of its real pixel size (100 = 1:1)
+  // After Start, and after Fullscreen on / off while sending, the first frame stays up for
+  // HOLD_MS (upstream main.js pauses the same way) so the phone camera can focus.
+  const HOLD_MS = 1000;
+  let hold = false;
   let codeSize = ""; // canvas size right after Prepare, e.g. "1040x1040"
   let canvasFixes = 0; // times keepCanvasSize() had to put it back
   let marginPct = 0; // black margin round the code, % of the code size (smallest side)
@@ -161,6 +165,12 @@ var CimbarSendPage = (function () {
     meter.frameShown(ts);
     nextReady = false;
     nextDue = nextDue && ts - nextDue < interval ? nextDue + interval : ts + interval;
+    if (hold) {
+      // as upstream: keep this frame up for HOLD_MS, so the phone can focus on it
+      nextDue = ts + HOLD_MS;
+      hold = false;
+      meterSettings.holds = (meterSettings.holds || 0) + 1;
+    }
     setTimeout(buildNext, 0);
   }
 
@@ -241,6 +251,8 @@ var CimbarSendPage = (function () {
     running = true;
     nextDue = 0;
     meterSettings.shown_pct = shownPct;
+    meterSettings.hold_ms = HOLD_MS;
+    hold = true;
     meterSettings.margin_pct = marginPct;
     meter.start();
     showSetup(false);
@@ -292,6 +304,7 @@ var CimbarSendPage = (function () {
   });
   document.addEventListener("fullscreenchange", () => {
     if (!stage.classList.contains("hidden")) scaleCanvas();
+    if (running) hold = true;
   });
 
   return {

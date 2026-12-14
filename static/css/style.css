@@ -975,6 +975,16 @@ body.stage-on .container {
   margin-top: 0;
 }
 
+/* the page behind the stage too (and in Fullscreen) */
+body.stage-on:has(.cimbar-stage:not(.hidden)) {
+  background: #000;
+}
+
+/* scaled smoothly when not 1:1 (as upstream's GL_LINEAR), never pixelated */
+.cimbar-stage canvas {
+  image-rendering: auto;
+}
+
 /* Method B / D sender: how big the code is on screen; red when smaller than 1:1 */
 .size-info {
   font-family: var(--mono);
