@@ -188,7 +188,7 @@ const Meter = (() => {
           ["Run code", r.run || "—"],
           ["File", (r.file || "—") + " (" + formatSize(r.file_size) + ")"],
           ["SHA-256 check", r.sha_ok === true ? "PASS" : r.sha_ok === false ? "FAIL" : "no known hash"],
-          ["Transfer time", r.seconds.toFixed(2) + " s (first data frame → SHA-256 OK)"],
+          ["Transfer time", r.seconds.toFixed(2) + " s (first data frame → " + (s.setup && s.setup.expectedSha ? "SHA-256 OK)" : "file rebuilt)")],
           ["Speed", r.kbps.toFixed(2) + " KB/s"],
           ["Wire speed", r.wire_kbps.toFixed(2) + " KB/s (" + formatSize(r.wire_size) + " sent)"],
           ["Frames shown / s (sender)", snd ? snd.fps_shown + " (target " + snd.fps_target + ")" : "not reported"],

@@ -52,6 +52,11 @@
       <label class="zoom-label" title="Keep about 20 real camera frames, exactly as the decoder got them, to download for offline tests">
         <input type="checkbox" id="save-frames"> Save frames
       </label>
+      {% if method == 'b' %}
+      <label class="zoom-label" title="No setup QR: decode any mode B cimbar stream (cimbar.org too). No SHA-256 check, nothing saved to the server.">
+        <input type="checkbox" id="open-mode"> Open mode
+      </label>
+      {% endif %}
       <button id="start-btn" class="btn btn-primary">Start camera</button>
       <button id="stop-btn" class="btn btn-secondary hidden">Stop</button>
       <button id="frames-btn" class="btn btn-secondary hidden">Download frames</button>

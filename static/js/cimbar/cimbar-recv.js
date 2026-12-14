@@ -17,6 +17,11 @@
  *                Workers are started with the page's WASM build choice (builds.js, ?wasm=ours).
  *                tap(fn): fn sees each worker message before it is sent (framesave.js copies
  *                some frames for offline tests); a non-zero id it returns goes into the tag.
+ *                stats() also gives the VideoFrame format, coded / display size, copyTo time and
+ *                the worker queue wait (each message carries sentAt), for the receiver's stats.
+ *                VideoFrame is only dropped (for createImageBitmap) if it never worked in 30 tries;
+ *                upstream drops it on the first failure, which can happen before the camera's
+ *                first frame.
  * WASM calls and buffer handling are unchanged.
  */
 var CimbarSink = function () {
@@ -142,6 +147,14 @@ var CimbarFrames = function () {
   var _ready = 0;
   var _stalled = 0;
   var _tap = undefined;
+  // our stats (not upstream): what the camera's VideoFrames look like and what copying them costs
+  var _vf = { format: "", coded: "", display: "", copies: 0, copyMs: 0, copyMax: 0 };
+  var _wait = { n: 0, ms: 0, max: 0 }; // time a frame waits between postMessage and its worker starting
+  // upstream drops VideoFrame for good on the first failed new VideoFrame(). Right after the camera
+  // starts that can fail just because no frame is there yet, so we only give up when it has never
+  // worked after 30 tries (or VideoFrame does not exist)
+  var _vfOk = 0, _vfFails = 0, _vfError = "";
+  const clock = () => performance.timeOrigin + performance.now(); // same clock in the workers
 
   function on_frame_vf(now, crop) {
     let vf = undefined;
@@ -149,8 +162,12 @@ var CimbarFrames = function () {
       const init = { timestamp: now };
       if (crop) init.visibleRect = crop; // only this region (method C)
       vf = new VideoFrame(_video, init);
+      _vfOk++;
     } catch (e) {
-      return Promise.resolve(undefined);
+      _vfFails++;
+      _vfError = (e && e.name) || String(e);
+      if (typeof VideoFrame === "undefined" || (_vfOk === 0 && _vfFails > 30)) return Promise.resolve(undefined);
+      return Promise.resolve({ type: "fail" }); // skip this frame, try again on the next
     }
     return (async function () {
       try {
@@ -164,7 +181,15 @@ var CimbarFrames = function () {
         }
         const size = vf.allocationSize(vfparams);
         const buff = new Uint8Array(size);
+        const c0 = performance.now();
         await vf.copyTo(buff, vfparams);
+        const cms = performance.now() - c0;
+        _vf.copies++;
+        _vf.copyMs += cms;
+        if (cms > _vf.copyMax) _vf.copyMax = cms;
+        _vf.format = vf.format + (vfparams.format ? " → copied as " + vfparams.format : "");
+        _vf.coded = vf.codedWidth + "x" + vf.codedHeight;
+        _vf.display = width + "x" + height;
 
         let format = vfparams.format || vf.format;
         if (format == "RGBA" && size != width * height * 4) {
@@ -200,6 +225,11 @@ var CimbarFrames = function () {
             return;
           }
           _framesInFlight -= 1;
+          if (typeof data.wait === "number") {
+            _wait.n++;
+            _wait.ms += data.wait;
+            if (data.wait > _wait.max) _wait.max = data.wait;
+          }
           _onResult(i, data);
         };
         w.onerror = (error) => console.error('Worker' + i + ' error:', error);
@@ -221,12 +251,21 @@ var CimbarFrames = function () {
       _mode = modeVal;
     },
 
+    resetStats: function () {
+      _vf = { format: "", coded: "", display: "", copies: 0, copyMs: 0, copyMax: 0 };
+      _wait = { n: 0, ms: 0, max: 0 };
+      _stalled = 0;
+      _vfFails = 0;
+      _vfError = "";
+    },
+
     tap: function (fn) {
       _tap = fn;
     },
 
     stats: function () {
-      return { workers: _workers.length, inFlight: _framesInFlight, stalled: _stalled, videoFrame: _useVideoFrame };
+      return { workers: _workers.length, inFlight: _framesInFlight, stalled: _stalled, videoFrame: _useVideoFrame,
+        vf: Object.assign({}, _vf), wait: Object.assign({}, _wait), vfFails: _vfFails, vfError: _vfError };
     },
 
     // upstream: Recv.on_frame (without its UI); called once per camera frame
@@ -268,6 +307,7 @@ var CimbarFrames = function () {
       }
 
       _framesInFlight += 1;
+      workerMsg.sentAt = clock();
       try {
         if (workerMsg.pixels) _workers[_nextWorker].postMessage(workerMsg, [workerMsg.pixels.buffer]);
         else _workers[_nextWorker].postMessage(workerMsg, [bitmap]);

@@ -65,6 +65,8 @@ const SAVE_FRAMES = FLAGS.includes("--save-frames");
 // --cam-fps=15|30, --cam-pick=environment|best: the receiver's camera settings
 const CAM_FPS = flagValue("cam-fps");
 const CAM_PICK = flagValue("cam-pick");
+// --open: method B receiver in Open mode (ignores the setup QR, nothing posted to the server)
+const OPEN = FLAGS.includes("--open");
 // --own-file=path: send a real file through "Your own file…" instead of a test file
 const OWN_FILE = flagValue("own-file") ? path.resolve(flagValue("own-file")) : "";
 const fileSize = (f) => (OWN_FILE ? require("fs").statSync(OWN_FILE).size : FILE_SIZES[f]);
@@ -235,6 +237,7 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
     if (METHOD === "c" && DIVIDER) await rcv.cdp.evaluate(`document.getElementById("divider-select").value = ${JSON.stringify(DIVIDER)}`);
     if (SAVE_FRAMES) await rcv.cdp.evaluate(`document.getElementById("save-frames").checked = true`);
     if (CAM_FPS) await rcv.cdp.evaluate(`document.getElementById("cam-fps-select").value = ${JSON.stringify(CAM_FPS)}`);
+    if (OPEN) await rcv.cdp.evaluate(`document.getElementById("open-mode").checked = true`);
     if (CAM_PICK) await rcv.cdp.evaluate(`document.getElementById("cam-pick-select").value = ${JSON.stringify(CAM_PICK)}`);
     await rcv.cdp.evaluate(`document.getElementById("start-btn").click()`);
     // scan-mode border colours, in the order they show (scan.js: body.dataset.scanBorder)
@@ -268,6 +271,16 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
     console.log(out.stats.map((s) => "  " + s).join("\n"));
     if (out.err) console.log("  ERROR: " + out.err);
 
+    if (OPEN) {
+      // no SHA check on the page: compare the file's hash (in the stats) with the test file's
+      const want = await rcv.cdp.evaluate(`TestFiles.find(${JSON.stringify(FILE)}).sha256`);
+      const row = out.stats.find((x) => x.startsWith("File SHA-256: ")) || "";
+      const ok = out.done && row.endsWith(want) && /not checked/.test(out.sha || "");
+      console.log("  open mode: page says " + out.sha + ", file SHA-256 " + (row.endsWith(want) ? "= " + FILE + " ✓" : "✗ " + row));
+      console.log(ok ? "\nOPEN MODE PASS (file rebuilt with no setup QR)" : "\nOPEN MODE FAIL");
+      process.exitCode = ok ? 0 : 1;
+      return;
+    }
     if (OLD_RECEIVER) {
       // The old receiver checks the manifest SHA-256 itself; "complete" means it passed.
       const ok = out.done && !out.err;

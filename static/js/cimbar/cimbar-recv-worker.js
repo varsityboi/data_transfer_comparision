@@ -6,6 +6,7 @@
  *    with ?wasm=ours on this worker's URL, see builds.js)
  *  - every reply also carries `ms` (time spent in this frame) for the speed meter
  *  - every reply echoes the `tag` it was sent with (method C: which camera region)
+ *  - every reply carries `wait`: how long the frame queued before this worker took it
  * Decoding (format handling, _cimbard_configure_decode, _cimbard_scan_extract_decode,
  * buffers, result codes) is unchanged.
  */
@@ -160,6 +161,8 @@ importScripts(CIMBAR_DIR + CIMBAR_JS);
 
 self.onmessage = async (event) => {
   const t0 = performance.now();
+  // how long this frame sat in the queue (page and worker share the clock: timeOrigin + now)
+  const wait = event.data.sentAt ? performance.timeOrigin + t0 - event.data.sentAt : undefined;
   if (!_wasmInitialized) {
     self.postMessage({ error: "no wasm", ms: 0 });
     return;
@@ -176,6 +179,7 @@ self.onmessage = async (event) => {
     msg = { error: true, res: String(ex) };
   }
   msg.ms = performance.now() - t0;
+  msg.wait = wait;
   msg.tag = event.data.tag; // method C: which region this was
   if (msg.buff) self.postMessage(msg, [msg.buff.buffer]);
   else self.postMessage(msg);

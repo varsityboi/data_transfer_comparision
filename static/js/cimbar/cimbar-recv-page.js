@@ -38,6 +38,8 @@ var CimbarRecvPage = (function () {
   const downloadBtn = $("download-btn");
   const resetBtn = $("reset-btn");
   const saveFrames = $("save-frames");
+  const openMode = $("open-mode"); // /receive/b only: no setup QR, any mode B stream (cimbar.org too)
+  const OPEN_MODE_VAL = 68; // mode B
   const framesBtn = $("frames-btn");
   const copyStatsBtn = $("copy-stats-btn");
   const statusIdle = $("status-idle");
@@ -101,6 +103,7 @@ var CimbarRecvPage = (function () {
   function resetState() {
     meter = Meter.create({ method: METHOD });
     setup = null;
+    if (typeof CimbarFrames.resetStats === "function") CimbarFrames.resetStats();
     finishing = false;
     completedBlob = null;
     seen = new Set();
@@ -154,7 +157,14 @@ var CimbarRecvPage = (function () {
       meter.extra("Code " + (i + 1), c.ok + " read / " + c.tried + " tried" + (c.tried ? " (" + Math.round((100 * c.ok) / c.tried) + "%)" : ""));
     });
     meter.extra("Decoder", st.workers + " cimbar workers · " + (st.videoFrame ? "VideoFrame" : "ImageBitmap") +
-      " · stalled " + st.stalled);
+      " · stalled " + st.stalled + (st.vfFails ? " · VideoFrame failed " + st.vfFails + "× (" + st.vfError + ")" : ""));
+    if (st.vf.copies) {
+      meter.extra("VideoFrame", st.vf.format + " · coded " + st.vf.coded + " · display " + st.vf.display);
+      meter.extra("copyTo time", (st.vf.copyMs / st.vf.copies).toFixed(1) + " ms avg · " + st.vf.copyMax.toFixed(1) + " ms max");
+    }
+    if (st.wait.n) {
+      meter.extra("Worker queue wait", (st.wait.ms / st.wait.n).toFixed(1) + " ms avg · " + st.wait.max.toFixed(1) + " ms max");
+    }
   }
 
   function renderLive() {
@@ -205,6 +215,26 @@ var CimbarRecvPage = (function () {
     } catch (e) {
       qrBusy = false;
     }
+  }
+
+  // Open mode (/receive/b): no setup QR. Decode mode B straight away, from any sender
+  // (cimbar.org included). The clock runs from the first decoded frame to the finished file;
+  // the file's name and size come from the stream. No SHA-256 to check against, and no run
+  // code, so nothing is posted to the server.
+  async function startOpen() {
+    for (let i = 0; i < 300 && !mainWasmReady; i++) await new Promise((r) => setTimeout(r, 100));
+    if (!mainWasmReady) throw new Error("cimbar WASM did not load.");
+    setup = { open: true, run: null, method: METHOD, mode: "B", mode_val: OPEN_MODE_VAL, file: "", size: 0, sha256: null };
+    CimbarSink.configure(OPEN_MODE_VAL);
+    CimbarFrames.setMode(OPEN_MODE_VAL);
+    meter.setup({ run: null, filename: "", fileSize: 0, wireSize: 0, unitsNeeded: 0, unitName: "frames", expectedSha: null });
+    meter.extra("Open mode", "no setup QR · mode B (" + OPEN_MODE_VAL + ") · no SHA-256 check · not saved to the server");
+    meter.extra("cimbar WASM", CimbarBuilds.build.name);
+    FrameSaver.setInfo({ run: null, method: METHOD, mode: "B", mode_val: OPEN_MODE_VAL, grid: "1x1", file: "",
+      build: CimbarBuilds.build.name, camera: meter.state.camera, user_agent: navigator.userAgent, open_mode: true });
+    recvFilename.textContent = "Open mode · any mode B cimbar code";
+    recvStatusMsg.textContent = "Open mode: point the camera at a mode B cimbar code (no setup QR needed).";
+    overlayText.textContent = "Open mode: aim at the cimbar code";
   }
 
   function onSetup(s) {
@@ -340,6 +370,10 @@ var CimbarRecvPage = (function () {
       meter.updateSetup({ wireSize: wire, unitsNeeded: Math.ceil(wire / perFrame) });
       meter.extra("Bytes per full frame", perFrame + " (fountain chunks in one cimbar frame)");
       if (name) meter.extra("Name in stream", name);
+      if (setup.open) {
+        setup.file = name || "cimbar-file.bin";
+        meter.updateSetup({ filename: setup.file, fileSize: fileBytes.length });
+      }
       await showResult(fileBytes);
     } catch (err) {
       errorMessage.textContent = "Failed to rebuild the file: " + (err.message || err);
@@ -356,7 +390,8 @@ var CimbarRecvPage = (function () {
     completeFilename.textContent = setup.file + " (" + Meter.formatSize(fileBytes.length) + ")";
     completeTime.textContent = r.seconds.toFixed(2) + " s";
     completeSpeed.textContent = r.kbps.toFixed(2) + " KB/s";
-    completeSha.textContent = ok === true ? "PASS" : ok === false ? "FAIL" : "no known hash";
+    completeSha.textContent = setup.open ? "not checked (open mode)" : ok === true ? "PASS" : ok === false ? "FAIL" : "no known hash";
+    if (setup.open) meter.extra("File SHA-256", meter.state.sha); // to compare with the file on the laptop
     completeSha.className = "meta-value " + (ok === false ? "bad" : "highlight");
     updateExtras();
     renderPairs(diagSummary, meter.summary());
@@ -564,12 +599,14 @@ var CimbarRecvPage = (function () {
       meter.scanStarted(cam.info);
       recvStatusMsg.textContent = "Point the camera at the setup QR on the sender.";
       overlayText.textContent = "Aim at the setup QR";
+      if (openMode && openMode.checked) await startOpen();
       placeholder.classList.add("hidden");
       overlay.classList.remove("hidden");
       startBtn.classList.add("hidden");
       stopBtn.classList.remove("hidden");
       zoomSelect.disabled = camFps.disabled = camPick.disabled = true;
       saveFrames.disabled = true;
+      if (openMode) openMode.disabled = true;
       if (splitSelect) splitSelect.disabled = true;
       if (dividerSelect) dividerSelect.disabled = true;
       showSection(statusActive);
@@ -608,6 +645,7 @@ var CimbarRecvPage = (function () {
     stopBtn.classList.add("hidden");
     zoomSelect.disabled = camFps.disabled = camPick.disabled = false;
     saveFrames.disabled = false;
+    if (openMode) openMode.disabled = false;
     if (splitSelect) splitSelect.disabled = false;
     if (dividerSelect) dividerSelect.disabled = false;
   }
