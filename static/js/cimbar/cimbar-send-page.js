@@ -49,6 +49,9 @@ var CimbarSendPage = (function () {
   let wakeLock = null;
   let setupBytes = null;
   let showingSetup = false;
+  let shownPct = 0; // code size on screen, % of its real pixel size (100 = 1:1)
+  let meterSettings = null; // the sender meter's settings: shown_pct = smallest size while sending
+  const sizeInfo = $("size-info");
 
   for (const f of TestFiles.FILES) {
     const o = document.createElement("option");
@@ -63,15 +66,32 @@ var CimbarSendPage = (function () {
 
   // Fit the canvas (drawing size set by the WASM) into the window, keeping its aspect ratio.
   // Same idea as upstream main.js scaleCanvas, without rotation (laptop screens are landscape).
+  // In Fullscreen the bar moves to the right side and the code is shown at exactly
+  // 1 canvas px = 1 screen px (CSS size = canvas size / devicePixelRatio), top-left at 0,0.
+  // A code shown smaller than that loses detail (each tile is less than 8 screen px), so warn.
   function scaleCanvas() {
     const bar = document.querySelector(".send-bar");
-    let w = window.innerWidth - 8;
-    let h = window.innerHeight - bar.offsetHeight - 8;
+    const full = !!document.fullscreenElement;
+    document.body.classList.toggle("send-full", full);
+    const dpr = window.devicePixelRatio || 1;
+    const availW = full ? window.innerWidth - bar.offsetWidth : window.innerWidth - 8;
+    const availH = full ? window.innerHeight : window.innerHeight - bar.offsetHeight - 8;
+    let w = availW, h = availH;
     if (w / h > aspect) w = Math.floor(h * aspect);
     else h = Math.floor(w / aspect);
-    canvas.style.width = w + "px";
-    canvas.style.height = h + "px";
+    const realW = canvas.width / dpr, realH = canvas.height / dpr; // CSS px for 1:1
+    const oneToOne = full && realW <= availW && realH <= availH;
+    canvas.style.width = (oneToOne ? realW : w) + "px";
+    canvas.style.height = (oneToOne ? realH : h) + "px";
     if (showingSetup) SetupQR.draw(setupCanvas, setupBytes, Math.min(w, h));
+
+    shownPct = Math.round(((oneToOne ? realW : w) * dpr * 100) / canvas.width);
+    if (running && meterSettings) meterSettings.shown_pct = Math.min(meterSettings.shown_pct || 999, shownPct);
+    sizeInfo.classList.toggle("bad", shownPct < 100);
+    if (shownPct === 100) sizeInfo.textContent = "code shown 1:1 ✓";
+    else if (shownPct > 100) sizeInfo.textContent = "code shown at " + shownPct + "%";
+    else if (!full) sizeInfo.textContent = "⚠ code shown at " + shownPct + "% (blurred): press Fullscreen";
+    else sizeInfo.textContent = "⚠ code shown at " + shownPct + "%: screen too small for 1:1, lower Windows scaling or browser zoom";
   }
 
   function showSetup(on) {
@@ -149,19 +169,17 @@ var CimbarSendPage = (function () {
       if (res !== 0) throw new Error("cimbar encode failed (" + res + ")");
       scaleCanvas();
 
-      meter = SendMeter.create({
-        run,
-        method: METHOD,
-        settings: {
-          file: name,
-          file_size: bytes.length,
-          mode,
-          grid: "1x1",
-          fps,
-          canvas: canvas.width + "x" + canvas.height,
-          wasm: CimbarBuilds.build.name,
-        },
-      });
+      meterSettings = {
+        file: name,
+        file_size: bytes.length,
+        mode,
+        grid: "1x1",
+        fps,
+        canvas: canvas.width + "x" + canvas.height,
+        wasm: CimbarBuilds.build.name,
+        dpr: window.devicePixelRatio || 1,
+      };
+      meter = SendMeter.create({ run, method: METHOD, settings: meterSettings });
       nextReady = false;
       buildNext(); // first frame ready for the first render()
       runCodeEl.textContent = run;
@@ -186,6 +204,7 @@ var CimbarSendPage = (function () {
     if (running) return;
     running = true;
     nextDue = 0;
+    meterSettings.shown_pct = shownPct;
     meter.start();
     showSetup(false);
     startBtn.classList.add("hidden");
@@ -232,6 +251,9 @@ var CimbarSendPage = (function () {
   });
 
   window.addEventListener("resize", () => {
+    if (!stage.classList.contains("hidden")) scaleCanvas();
+  });
+  document.addEventListener("fullscreenchange", () => {
     if (!stage.classList.contains("hidden")) scaleCanvas();
   });
 

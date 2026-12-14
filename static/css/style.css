@@ -961,6 +961,38 @@ body.stage-on .container {
   margin-top: 4px;
 }
 
+/* Method B / D sender: how big the code is on screen; red when smaller than 1:1 */
+.size-info {
+  font-family: var(--mono);
+  color: #86efac;
+}
+
+.size-info.bad {
+  color: #fca5a5;
+  font-weight: 600;
+}
+
+/* Method B / D sender in Fullscreen: the bar becomes a column on the right, so the code can use
+   the full screen height; the code sits at the top-left (whole screen pixels, no blur). */
+body.send-full .send-stage {
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+body.send-full #canvas,
+body.send-full #setup-canvas {
+  margin-top: 0;
+}
+
+body.send-full .send-bar {
+  width: 12rem;
+  height: 100%;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+
 /* Method C sender, and the lab pages (method C feasibility test) */
 #grid-canvas {
   display: block;
