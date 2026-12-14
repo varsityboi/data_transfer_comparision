@@ -46,7 +46,16 @@ if [ ! -f "$OCV_BUILD/CMakeCache.txt" ]; then
   nice -n 19 python3 ../platforms/js/build_js.py build_wasm --emscripten_dir=/emsdk/upstream/emscripten --config_only
 fi
 echo "=== building opencv.js"
-nice -n 19 make -C "$OCV_BUILD" -j"$JOBS" opencv.js
+# With emsdk 5.0.0, the very last part of opencv.js (its JS bindings, bindings.cpp) fails:
+# "embind requires -std=c++17", OpenCV 4.12 compiles it as C++11. Upstream's package-wasm.sh has
+# no "stop on error", so it goes on the same way: libcimbar only links OpenCV's static libraries,
+# which are all built before that step. So: carry on if the libraries libcimbar needs are there.
+if ! nice -n 19 make -C "$OCV_BUILD" -j"$JOBS" opencv.js; then
+  for lib in core imgproc calib3d photo; do
+    [ -f "$OCV_BUILD/lib/libopencv_$lib.a" ] || { echo "=== opencv.js failed and libopencv_$lib.a is missing"; exit 1; }
+  done
+  echo "=== opencv.js JS bindings failed (as in upstream's build), the OpenCV libraries libcimbar needs are built: going on"
+fi
 
 # 3. libcimbar's wasm build (USE_WASM=1), as package-wasm.sh; "install" copies the files to web/.
 mkdir -p "$APP/build-wasm"
