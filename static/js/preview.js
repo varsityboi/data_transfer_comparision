@@ -74,6 +74,9 @@
     if (!document.fullscreenElement && isFull()) setFull(false);
   });
 
+  // scan.js (scan mode) uses the same full-screen preview
+  window.Preview = { setFull, isFull };
+
   video.addEventListener("loadedmetadata", size);
   video.addEventListener("resize", size); // the camera picture changed shape (phone turned)
   window.addEventListener("resize", size);

@@ -19,6 +19,8 @@
  * SHA-256 check passes. Same rule for all methods.
  */
 const Meter = (() => {
+  let current = null; // the page's meter (one run at a time), read by scan.js for its top line
+
   function create({ method }) {
     const s = {
       method,
@@ -54,6 +56,7 @@ const Meter = (() => {
 
     const api = {
       state: s,
+      elapsed,
 
       scanStarted(cameraInfo) {
         s.camera = cameraInfo;
@@ -245,5 +248,12 @@ const Meter = (() => {
     return w ? w[0].toUpperCase() + w.slice(1) : w;
   }
 
-  return { create, sha256Hex, formatSize };
+  return {
+    create: (opts) => (current = create(opts)),
+    sha256Hex,
+    formatSize,
+    get current() {
+      return current;
+    },
+  };
 })();

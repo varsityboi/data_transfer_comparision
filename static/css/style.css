@@ -1069,6 +1069,57 @@ body.recv-full .camera-overlay p {
   margin-bottom: 4.5rem; /* above the buttons */
 }
 
+/* Receiver scan mode (scan.js): only the camera picture, full screen. A thin line on top
+   (progress, KB/s, time) and an X button to leave; the buttons, settings and stats are hidden. */
+.scan-close,
+.scan-top {
+  display: none;
+}
+
+body.scan-on .camera-controls,
+body.scan-on .receive-status {
+  display: none;
+}
+
+body.scan-on .scan-top {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  padding: 0.3rem 3.4rem 0.3rem 0.6rem;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+body.scan-on .scan-close {
+  display: block;
+  position: absolute;
+  top: 0.35rem;
+  right: 0.5rem;
+  z-index: 4;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+body.scan-on .camera-overlay p {
+  margin-bottom: 1.5rem; /* no buttons below in scan mode */
+}
+
 .lab-form {
   display: inline-flex;
   flex-wrap: wrap;

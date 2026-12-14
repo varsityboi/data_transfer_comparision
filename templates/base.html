@@ -31,6 +31,7 @@
   </main>
   {% if request.endpoint == 'receive' %}
   <script src="{{ url_for('static', filename='js/preview.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/scan.js') }}"></script>
   {% endif %}
   {% block scripts %}{% endblock %}
 </body>
