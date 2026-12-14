@@ -1151,6 +1151,45 @@ body.scan-on .scan-word:not(:empty) {
   pointer-events: none;
 }
 
+/* Scan mode tap to focus: a ring where the picture was tapped (and a note if focus is not possible) */
+.scan-ring {
+  display: none;
+}
+
+body.scan-on .scan-ring.on {
+  display: block;
+  position: absolute;
+  z-index: 3;
+  width: 4.5rem;
+  height: 4.5rem;
+  margin: -2.25rem 0 0 -2.25rem;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  animation: scan-ring 0.9s ease-out;
+}
+
+/* the note sits under the ring */
+.scan-ring-note {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 0.4rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+@keyframes scan-ring {
+  from { transform: scale(1.5); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
 body.scan-on .scan-border[data-colour="green"] { border-color: #22c55e; }
 body.scan-on .scan-border[data-colour="yellow"] { border-color: #facc15; }
 body.scan-on .scan-border[data-colour="red"] { border-color: #ef4444; }

@@ -13,6 +13,10 @@
  *   red    "Code not found"             no code in the picture
  * (The current colour is also in document.body.dataset.scanBorder, for the tests.)
  *
+ * Tap on the picture to focus there, where the camera supports it (Chrome on Android: the
+ * track's pointsOfInterest, with focusMode continuous or single-shot). A ring shows where;
+ * if the camera cannot, a short note says so. The stats get a "Tap focus" line.
+ *
  * Scan mode ends by itself when the run ends (complete or error), so the full stats show again.
  * It only changes what is shown: frames are captured and decoded exactly as before.
  *
@@ -41,6 +45,13 @@
   const word = document.createElement("div");
   word.className = "scan-word";
   wrapper.appendChild(word);
+
+  const ring = document.createElement("div");
+  ring.className = "scan-ring";
+  wrapper.appendChild(ring);
+  const video = document.getElementById("camera");
+  let taps = 0;
+  let ringTimer = null;
 
   const RECENT_MS = 500;
   const LOOKS = [
@@ -125,6 +136,64 @@
     word.textContent = text;
     document.body.dataset.scanBorder = colour;
   }
+
+  // Tap -> point in the camera picture (0..1), from where the picture sits on screen
+  // (object-fit: contain leaves black bars). Outside the picture: null.
+  function pointInPicture(clientX, clientY) {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return null;
+    const q = video.getBoundingClientRect();
+    const k = Math.min(q.width / vw, q.height / vh);
+    const w = vw * k, h = vh * k;
+    const x = (clientX - q.left - (q.width - w) / 2) / w;
+    const y = (clientY - q.top - (q.height - h) / 2) / h;
+    return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+  }
+
+  async function focusAt(p) {
+    const track = video.srcObject && video.srcObject.getVideoTracks()[0];
+    const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+    const modes = caps.focusMode || [];
+    const can = track && navigator.mediaDevices.getSupportedConstraints().pointsOfInterest && modes.length > 0;
+    if (!can) return "tap focus not supported on this camera";
+    const focusMode = modes.includes("continuous") ? "continuous" : modes.includes("single-shot") ? "single-shot" : modes[0];
+    try {
+      await track.applyConstraints({ advanced: [{ pointsOfInterest: [{ x: p.x, y: p.y }], focusMode }] });
+      return "";
+    } catch (e) {
+      return "tap focus failed: " + (e.message || e.name);
+    }
+  }
+
+  function showRing(clientX, clientY, note) {
+    const box = wrapper.getBoundingClientRect();
+    ring.style.left = clientX - box.left + "px";
+    ring.style.top = clientY - box.top + "px";
+    ring.textContent = "";
+    if (note) {
+      const n = document.createElement("span");
+      n.className = "scan-ring-note";
+      n.textContent = note;
+      ring.appendChild(n);
+    }
+    ring.classList.remove("on");
+    void ring.offsetWidth; // restart the fade
+    ring.classList.add("on");
+    clearTimeout(ringTimer);
+    ringTimer = setTimeout(() => ring.classList.remove("on"), note ? 2500 : 900);
+  }
+
+  wrapper.addEventListener("click", async (e) => {
+    if (!on || e.target === closeBtn) return;
+    const p = pointInPicture(e.clientX, e.clientY);
+    if (!p) return;
+    const note = await focusAt(p);
+    taps++;
+    const m = typeof Meter !== "undefined" ? Meter.current : null;
+    if (m) m.extra("Tap focus", note ? note : taps + " tap" + (taps > 1 ? "s" : "") + ", last at " + p.x.toFixed(2) + ", " + p.y.toFixed(2));
+    window.__lastFocus = { x: p.x, y: p.y, note }; // for the tests
+    showRing(e.clientX, e.clientY, note);
+  });
 
   // "Start camera" is a tap, so the browser allows fullscreen and the wake lock here
   startBtn.addEventListener("click", enter);
