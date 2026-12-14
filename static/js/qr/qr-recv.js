@@ -248,7 +248,7 @@
       unitName: "symbols",
       // Known test file: check against its fixed hash. Otherwise the manifest hash
       // (which is of the sent data, so only valid when it was not gzipped).
-      expectedSha: known ? known.sha256 : manifest.compressed ? null : manifest.sha256,
+      expectedSha: known ? known.sha256 : manifest.file_sha256 || (manifest.compressed ? null : manifest.sha256),
     });
     recvFilename.textContent = manifest.filename + (manifest.run ? " · run " + manifest.run : "");
     recvStatusMsg.textContent = "Setup read ✓ Now press Start on the sender.";

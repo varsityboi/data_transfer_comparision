@@ -121,11 +121,17 @@ const Meter = (() => {
 
       result() {
         const secs = elapsed();
+        // a value that is (or contains) the name of a file that isn't one of our test files
+        const ownName = (v) => {
+          const n = st.filename;
+          return !!n && String(v).includes(n) && !(typeof TestFiles !== "undefined" && TestFiles.find(n));
+        };
         const st = s.setup || {};
         return {
           method: s.method,
           run: st.run || null,
-          file: st.filename || null,
+          // test files by name; anything else is someone's own file: its name stays on the phone
+          file: st.filename ? (ownName(st.filename) ? "own file" : st.filename) : null,
           file_size: s.fileSize || st.fileSize || 0,
           wire_size: st.wireSize || 0,
           sha256: s.sha,
@@ -148,7 +154,8 @@ const Meter = (() => {
           camera: Object.assign({}, s.camera, {
             measured_fps: secs > 0 ? round(s.camFramesInClock / secs, 2) : null,
           }),
-          extras: Object.fromEntries(s.extras),
+          // the phone shows the real name; the server gets "own file" in its place
+          extras: Object.fromEntries(s.extras.map(([k, v]) => [k, typeof v === "string" && ownName(v) ? "own file" : v])),
           user_agent: navigator.userAgent,
           finished: new Date().toISOString(),
         };

@@ -64,6 +64,7 @@
     fileSelect.appendChild(o);
   }
   fileSelect.value = "rand-256k.bin";
+  OwnFile.attach(fileSelect);
   fpsInput.addEventListener("input", () => (fpsValue.textContent = fpsInput.value));
 
   async function sha256Hex(bytes) {
@@ -174,18 +175,19 @@
     prepareBtn.disabled = true;
     prepareMsg.textContent = "Preparing…";
     try {
-      const name = fileSelect.value;
-      const bytes = TestFiles.generate(name);
+      const { name, bytes } = await OwnFile.read(fileSelect);
       const gridDim = parseInt(gridSelect.value, 10);
       fps = parseInt(fpsInput.value, 10);
       run = RunCode.make();
       const sid = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
       t = await QREncode.prepareTransfer(bytes, {
-        filename: name,
+        filename: OwnFile.setupName(name),
         mimeType: "application/octet-stream",
         sessionId: sid,
         gridDim,
-        extras: { run, method: "A", grid_dim: gridDim },
+        // file_sha256: the original file's hash (the manifest's sha256 is of the gzipped data),
+        // so the receiver can check an own file too
+        extras: { run, method: "A", grid_dim: gridDim, file_sha256: await sha256Hex(bytes) },
         gzip: (b) => fflate.gzipSync(b, { level: 6 }),
         sha256Hex,
       });
@@ -198,7 +200,7 @@
         run,
         method: "A",
         settings: {
-          file: name,
+          file: OwnFile.label(name),
           file_size: bytes.length,
           grid: gridDim + "x" + gridDim,
           fps,

@@ -67,6 +67,7 @@ var CimbarSendPage = (function () {
     fileSelect.appendChild(o);
   }
   fileSelect.value = "rand-256k.bin";
+  OwnFile.attach(fileSelect);
   fpsInput.addEventListener("input", () => (fpsValue.textContent = fpsInput.value));
   prepareBtn.disabled = true;
   prepareMsg.textContent = "Loading cimbar WASM…";
@@ -185,8 +186,8 @@ var CimbarSendPage = (function () {
     if (!wasmReady) return;
     prepareBtn.disabled = true;
     try {
-      const name = fileSelect.value;
-      const bytes = TestFiles.generate(name);
+      const { name: fullName, bytes } = await OwnFile.read(fileSelect);
+      const name = OwnFile.setupName(fullName);
       fps = parseInt(fpsInput.value, 10);
       if ($("mode-select")) mode = $("mode-select").value;
       run = RunCode.make();
@@ -216,7 +217,7 @@ var CimbarSendPage = (function () {
       scaleCanvas();
 
       meterSettings = {
-        file: name,
+        file: OwnFile.label(fullName),
         file_size: bytes.length,
         mode,
         grid: "1x1",

@@ -57,6 +57,7 @@
     fileSelect.add(new Option(f.name + " (" + Math.round(f.size / 1024) + " KB)", f.name));
   }
   fileSelect.value = "rand-256k.bin";
+  OwnFile.attach(fileSelect);
   fpsInput.addEventListener("input", () => ($("fps-value").textContent = fpsInput.value));
   $("gap-input").addEventListener("input", () => ($("gap-value").textContent = $("gap-input").value));
 
@@ -222,9 +223,9 @@
     prepareBtn.disabled = true;
     prepareMsg.textContent = "Preparing…";
     try {
-      const name = fileSelect.value;
+      const { name: fullName, bytes } = await OwnFile.read(fileSelect);
+      const name = OwnFile.setupName(fullName);
       const mode = $("mode-select").value;
-      const bytes = TestFiles.generate(name);
       const parts = splitFile(bytes);
       fps = parseInt(fpsInput.value, 10);
       size = $("size-select").value;
@@ -269,7 +270,7 @@
           get holds() {
             return holds;
           },
-          file: name,
+          file: OwnFile.label(fullName),
           file_size: bytes.length,
           mode,
           grid: LAYOUT.name,

@@ -62,6 +62,9 @@ const flagValue = (name) => (process.argv.slice(2).find((f) => f.startsWith("--"
 const SEND_WASM = flagValue("send-wasm");
 const BLANK = parseInt(flagValue("blank"), 10) || 0;
 const SAVE_FRAMES = FLAGS.includes("--save-frames");
+// --own-file=path: send a real file through "Your own file…" instead of a test file
+const OWN_FILE = flagValue("own-file") ? path.resolve(flagValue("own-file")) : "";
+const fileSize = (f) => (OWN_FILE ? require("fs").statSync(OWN_FILE).size : FILE_SIZES[f]);
 const PAGE = flagValue("page"); // "", "white" or "black"
 // --page: put a canvas on a 1920x1080 screen (runs in the sender page; c = canvas to draw)
 const ON_PAGE = `((c) => {
@@ -127,7 +130,7 @@ const SENDERS = {
       const cv = document.getElementById("canvas");
       const orig = CimbarSend.render;
       CimbarSend.render = function () { const r = orig(); window.__frames.push((${PAGE ? ON_PAGE + "(cv)" : "cv"}).toDataURL("image/jpeg", 0.92)); return r; };`,
-    framesWanted: async () => Math.ceil((FILE_SIZES[FILE] / 7500) * 2) + 10,
+    framesWanted: async () => Math.ceil((fileSize(FILE) / 7500) * 2) + 10,
   },
   c: {
     ready: `!document.getElementById("prepare-btn").disabled`, // WASM loaded in every worker
@@ -155,7 +158,7 @@ const SENDERS = {
         q.drawImage(cv, (1920 - w) / 2 + ${SHIFT} * 19.2, (1080 - h) / 2, w, h);
         window.__frames.push(${TURN}.toDataURL("image/jpeg", 0.92));
       };`,
-    framesWanted: async () => Math.ceil((FILE_SIZES[FILE] / 2 / 7500) * 2) + 10, // each code carries half
+    framesWanted: async () => Math.ceil((fileSize(FILE) / 2 / 7500) * 2) + 10, // each code carries half
   },
 };
 
@@ -172,8 +175,18 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
   try {
     await snd.cdp.goto(BASE + "/send/" + METHOD + "?test=1" + (SEND_WASM ? "&wasm=" + SEND_WASM : ""));
     await waitFor(snd.cdp, S.ready, 30000, "sender page to load");
+    if (OWN_FILE) {
+      // pick the file the way a person would: "Your own file…", then the file picker
+      await snd.cdp.evaluate(`const s = document.getElementById("file-select"); s.value = "__own__";`);
+      const doc = await snd.cdp.send("DOM.getDocument", {});
+      const q = await snd.cdp.send("DOM.querySelector", { nodeId: doc.result.root.nodeId, selector: "#own-file-input" });
+      await snd.cdp.send("DOM.setFileInputFiles", { nodeId: q.result.nodeId, files: [OWN_FILE] });
+      await waitFor(snd.cdp, `document.getElementById("file-select").selectedOptions[0].textContent.startsWith("Your file:")`, 5000, "own file picked");
+      console.log("  own file: " + path.basename(OWN_FILE) + " (" + fileSize() + " bytes), shown as: " +
+        (await snd.cdp.evaluate(`document.getElementById("file-select").selectedOptions[0].textContent`)));
+    }
     await snd.cdp.evaluate(`
-      document.getElementById("file-select").value = ${JSON.stringify(FILE)};
+      if (!${JSON.stringify(OWN_FILE)}) document.getElementById("file-select").value = ${JSON.stringify(FILE)};
       document.getElementById("fps-input").value = ${JSON.stringify(FPS)};
       ${S.settings}
       document.getElementById("prepare-btn").click();`);
@@ -266,6 +279,21 @@ SENDERS.d = SENDERS.b; // same sender page as B (the mode list shows D's modes)
       const wasmOk = sentWith === name(SEND_WASM) && readWith === name(RECV_WASM);
       console.log("  WASM check: sender " + sentWith + ", receiver " + readWith + (wasmOk ? " ✓" : " ✗ (expected " + name(SEND_WASM) + " / " + name(RECV_WASM) + ")"));
       ok = ok && wasmOk;
+    }
+    if (OWN_FILE) {
+      // the phone's file must be the real file, and the server must never see its name
+      const want = require("crypto").createHash("sha256").update(require("fs").readFileSync(OWN_FILE)).digest("hex");
+      const shaOwn = both.receiver.sha256 === want;
+      const names = [(both.sender.settings || {}).file, both.receiver.file];
+      const hidden = names.every((n) => n === "own file") && !JSON.stringify(both).includes(path.basename(OWN_FILE));
+      console.log("  own file check: receiver SHA-256 " + (shaOwn ? "= the file on disk ✓" : "≠ the file on disk ✗") +
+        ", names on the server: " + names.join(" / ") + (hidden ? " ✓" : " ✗"));
+      if (!hidden) {
+        const where = (o, at) => (o && typeof o === "object" ? Object.entries(o).flatMap(([k, v]) => where(v, at + "." + k))
+          : String(o).includes(path.basename(OWN_FILE)) ? [at + " = " + o] : []);
+        console.log("  file name found at: " + where(both, "result").join(", "));
+      }
+      ok = ok && shaOwn && hidden;
     }
     if (METHOD === "c") {
       // the split in use must match how the codes sit in the camera frame

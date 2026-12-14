@@ -5,7 +5,7 @@
 <div id="send-settings" class="status-card send-settings">
   <h3>Method A: {{ method_name }}</h3>
   <div class="form-row">
-    <label for="file-select">Test file</label>
+    <label for="file-select">File</label>
     <select id="file-select"></select>
   </div>
   <div class="form-row">
@@ -43,6 +43,7 @@
 <script src="{{ url_for('static', filename='vendor/fflate.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/qrcodegen.js') }}"></script>
 <script src="{{ url_for('static', filename='js/testfiles.js') }}"></script>
+<script src="{{ url_for('static', filename='js/ownfile.js') }}"></script>
 <script src="{{ url_for('static', filename='js/runcode.js') }}"></script>
 <script src="{{ url_for('static', filename='js/sendmeter.js') }}"></script>
 <script src="{{ url_for('static', filename='js/qr/fountain.js') }}"></script>
