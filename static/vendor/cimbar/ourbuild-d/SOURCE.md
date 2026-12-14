@@ -1,7 +1,7 @@
 # libcimbar v0.6.9 WASM with the method D modes, our own build
 
 Built from the libcimbar source at tag v0.6.9 (https://github.com/sz3/libcimbar) with three changes
-(branch `method-d` of our libcimbar copy):
+(branch `method-d` of our public fork: https://github.com/varsityboi/libcimbar/tree/method-d):
 
 1. `src/lib/cimb_translator/Config.h`: a new mode 69 (D1) in `temp_conf()`:
 
@@ -36,4 +36,5 @@ Used by default on /send/d and /receive/d, or on any cimbar page with `?wasm=d`
 | cimbar_js.js | 1f36bd07872ea51d5e60ae94fdf545c9bf970534f3d8cd022c8de5582ec5d7ff |
 | cimbar_js.wasm | 97fb89dcd7083875366ee797db194152d8f28e21236048ae48a4f0870256e988 |
 
-Licence: MPL-2.0, see ../LICENSE. The modified source files are listed above.
+Licence: MPL-2.0, see ../LICENSE. The modified source files are listed above; the full modified
+source is in the fork: https://github.com/varsityboi/libcimbar/tree/method-d
