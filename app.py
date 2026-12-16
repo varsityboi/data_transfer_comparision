@@ -14,7 +14,7 @@ import re
 
 import compare
 import db  # also loads .env, so WRITE_KEY below can come from there
-from flask import Flask, abort, jsonify, render_template, request
+from flask import Flask, abort, jsonify, redirect, render_template, request
 from jinja2 import TemplateNotFound
 
 # .wasm must be served as application/wasm for streaming compile.
@@ -78,6 +78,18 @@ def compare_page():
     rows = compare.summarise(runs)
     return render_template("compare.html", rows=rows, chart=compare.chart(rows), recent=recent,
                            include_test=include_test, using_neon=db.using_neon())
+
+
+@app.route("/official/send")
+def official_send():
+    """cimbar.org's own sender page (libcimbar web/, v0.6.9), served unchanged from static/official/."""
+    return redirect("/static/official/index.html")
+
+
+@app.route("/official/recv")
+def official_recv():
+    """cimbar.org's own browser receiver page (libcimbar web/recv.html, v0.6.9), unchanged."""
+    return redirect("/static/official/recv.html")
 
 
 @app.route("/lab/<name>")
